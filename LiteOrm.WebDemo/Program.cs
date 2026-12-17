@@ -5,12 +5,44 @@ using LiteOrm.SqlToExpr;
 using LiteOrm.WebDemo.Data;
 using LiteOrm.WebDemo.Endpoints;
 using LiteOrm.WebDemo.Services;
+using System.Security.Claims;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// MCP 服务配置见 appsettings.json 的 Mcp 节点
+var mcpSection = builder.Configuration.GetSection("Mcp");
+var mcpEnabled = mcpSection.GetValue("Enabled", true);
+var mcpPath = mcpSection.GetValue("Path", "/mcp") ?? "/mcp";
+var mcpAuthSection = mcpSection.GetSection("Auth");
+var mcpAuthEnabled = mcpAuthSection.GetValue("Enabled", false);
+var mcpApiKey = mcpAuthSection.GetValue<string>("ApiKey");
+var mcpApiKeyHeader = mcpAuthSection.GetValue("ApiKeyHeader", "X-Api-Key") ?? "X-Api-Key";
+var mcpTicketLifetimeMinutes = mcpAuthSection.GetValue("TicketLifetimeMinutes", 120);
+
 builder.Host.RegisterLiteOrm();
-builder.Services.AddRemoteServer()
+builder.Services.AddRemoteServer(options =>
+{
+    if (!mcpAuthEnabled)
+    {
+        return;
+    }
+
+    options.Authentication.ApiKeyHeader = mcpApiKeyHeader;
+    options.Authentication.TicketLifetime = TimeSpan.FromMinutes(mcpTicketLifetimeMinutes);
+    options.Authentication.ValidateApiKey = (apiKey, _) =>
+    {
+        var valid = !string.IsNullOrWhiteSpace(mcpApiKey)
+            && string.Equals(apiKey, mcpApiKey, StringComparison.Ordinal);
+        return ValueTask.FromResult(valid
+            ? new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(ClaimTypes.Name, "mcp-client"),
+                new Claim(ClaimTypes.Role, "LiteOrmUser"),
+            }, "LiteOrm"))
+            : null);
+    };
+})
 .AddMemoryCache()
 .AddSingleton<SqlConversionService>()
 .AddSingleton(_ =>
@@ -25,10 +57,6 @@ builder.Services.AddRemoteServer()
     return new DocsService(path);
 });
 
-// MCP 服务：配置见 appsettings.json 的 Mcp 节点
-var mcpSection = builder.Configuration.GetSection("Mcp");
-var mcpEnabled = mcpSection.GetValue("Enabled", true);
-var mcpPath = mcpSection.GetValue("Path", "/mcp") ?? "/mcp";
 if (mcpEnabled)
 {
     builder.Services.AddLiteOrmMcpGateway(options =>
@@ -122,6 +150,13 @@ app.MapDemoEndpoints();
 app.MapRemoteInvokeEndpoint();
 if (mcpEnabled)
 {
+    if (mcpAuthEnabled)
+    {
+        // 仅对 MCP 端点启用鉴权，避免影响站点其他公开接口
+        app.UseWhen(
+            context => context.Request.Path.StartsWithSegments(mcpPath),
+            branch => branch.UseRemoteAuthentication());
+    }
     app.MapLiteOrmMcp(mcpPath);
 }
 app.MapSqlToExprEndpoints();
