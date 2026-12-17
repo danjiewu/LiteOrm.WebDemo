@@ -826,24 +826,25 @@ var runningTotal = Func("SUM", Prop("Amount"))
 
 ## 11. Expr JSON, frontend queries and SQL debugging
 
-Serialize and deserialize with `System.Text.Json` (`ExprJsonConverter` emits the short format by default):
+Serialize and deserialize with `System.Text.Json` (`ExprJsonConverter` emits the minimal format by default):
 
 ```csharp
 string json = JsonSerializer.Serialize<Expr>(expr);
 Expr reloaded = JsonSerializer.Deserialize<Expr>(json)!;
 ```
 
-Short-format markers:
+Minimal-format markers:
 
 | Marker | Meaning |
 | --- | --- |
 | `#` | Column reference: `{"#":"Name"}`, `{"#":"T0.Name"}` |
-| `@` | Parameter value: `{"@":42}` (deserialized as a parameterized `ValueExpr`) |
-| Plain value | Constant (`42`, `"abc"`, `{"$datetime":"..."}`) |
-| `$` | Operator or segment type: `{"$":"=="}`, `{"$":"func"}`, `{"$":"sql"}` |
-| `!` | Negation: `{"!":{"#":"IsActive"}}` |
-| `$and` / `$or` | Logical AND / OR |
-| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments |
+| `@` | Variable value (parameter): `{"@":42}` (deserialized as a parameterized `ValueExpr`) |
+| Plain value | Constant scalar/array written bare: `42`, `"abc"`, `[1,2,3]`; CLR type marker: `{"$datetime":"..."}` |
+| `$const` | Constant dictionary (dictionary constants only): `{"$const":{"a":1}}` |
+| `<op>` | Binary operation: `{"==":[{"#":"Name"},{"@":"alice"}]}`, `{">=":[{"#":"Age"},{"@":18}]}`; value binary: `{"+":[{"#":"X"},{"@":1}]}` |
+| `&` / `\|` / `!` | Logical AND / OR / NOT: `{"&":[...]}`, `{"\|":[...]}`, `{"!":<expr>}` |
+| `$fn` / `$agg` | Regular function / aggregate function: `{"$fn":["SUM",{"#":"Price"}]}`, `{"$agg":["COUNT",{"#":"Id"}]}`, zero-argument `{"$fn":["NOW"]}` |
+| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | Query-structure segments (SqlSegment shape unchanged); `{"$":"sql",...}` is used for special expressions such as GenericSql |
 
 - Segments nest by layer: `$section` wraps `$orderby`, which wraps `$where`; each layer's own properties (`Skip`/`Take`, `OrderBys`, `Where`) sit next to the `$` marker.
 - Comparison operators: `==`, `!=`, `>`, `>=`, `<`, `<=`; string/set operators: `in`, `notin`, `like`, `notlike`, `contains`, `notcontains`, `startswith`, `notstartswith`, `endswith`, `notendswith`, `regexp`, `notregexp`.
@@ -872,7 +873,7 @@ foreach (Param p in sql.Params) Console.WriteLine($"{p.Name} = {p.Value}");
 ## 12. Security and parameterization
 
 - All business values are parameterized through `SqlBuildContext.OutputParams`: `@n` on SQL Server / MySQL / PostgreSQL / SQLite, `:n` on Oracle. Never concatenate user input into SQL text.
-- `Expr.Value(v)` is parameterized; `Expr.Const(v)` is inlined as a constant. Numeric/boolean constants may be inlined; strings, `DateTime` and the like are always parameterized.
+- `Expr.Value(v)` is parameterized; `Expr.Const(v)` is inlined as a constant. Numeric and boolean constants are inlined directly; a string constant is inlined as `'...'` with single quotes doubled when `SqlBuilder.TryAppendSqlLiteral` accepts it, and falls back to a parameter when it contains a backslash or control character; `DateTime` and other types are parameterized.
 - `null` comparisons become `IS NULL` automatically (`Prop("X") == null` → `X IS NULL`), avoiding the `= NULL` semantics bug.
 - `Contains` / `Like` add wildcards and escape `%`, `_`, `[`, `]`, appending `ESCAPE '/'` when needed.
 - Custom SQL fragments must be pre-registered, and the callback must render expressions instead of concatenating values:
@@ -946,7 +947,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 
 ## 15. Logging, service authorization and remote services
 
-- Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class or interface; interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-call logs come from the service interceptor.
+- Logging: built on `Microsoft.Extensions.Logging`. `[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` can mark a method, class or interface; interfaces such as `IEntityServiceAsync<T>` default to Debug; slow-SQL logs are emitted by `DbCommandProxy` per statement, with the threshold configured via the data-source `SlowQueryThreshold`.
 - Service authorization: `[ServicePermission]` (authenticated), `[ServicePermission(AllowRoles = "Admin, Manager")]`, `[ServicePermission(true)]` (anonymous). Roles apply only after `IUserContext` (`IPrincipal UserPrincipal`) is registered; without it everything is allowed; failures throw `ServicePermissionException`. Requires the AOP from `RegisterLiteOrm()`.
 - Remote services: both sides share a `[Service]` interface; the server calls `builder.Services.AddRemoteServer()`, the client uses `AddRemoteService<T>()` (or `AddRemoteServiceFactory<TFactory>()`) plus `RemoteServiceUri`. Signatures and call sites stay identical to local calls.
 

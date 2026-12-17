@@ -51,6 +51,8 @@
 |[安全性](./advanced-topics/security.md)|[Security](./advanced-topics/security.en.md)|SQL 注入防护与安全机制|
 |[权限过滤与用户范围](./advanced-topics/permission-filtering.md)|[Permission Filtering and User Scopes](./advanced-topics/permission-filtering.en.md)|运行时 Expr/GenericSqlExpr、ConstFilter 与表路由选型|
 |[远程服务](./advanced-topics/remote-service.md)|[Remote Service](./advanced-topics/remote-service.en.md)|Remote 客户端与服务端使用|
+|[MCP 服务](./advanced-topics/mcp.md)|[MCP Service](./advanced-topics/mcp.en.md)|MCP 服务端接入、工具与资源配置、协议架构、宿主扩展 API 与安全建议|
+|[CLI 使用指南](./advanced-topics/cli.md)|[CLI Guide](./advanced-topics/cli.en.md)|`liteorm-cli` 指令、远程访问、MCP stdio、项目结构、测试与 NativeAOT 发布|
 |[数据映射与值转换](./advanced-topics/data-mapping.md)|[Data Mapping](./advanced-topics/data-mapping.en.md)|值转换器、DataReader 映射、AOT 差异与自定义扩展|
 
 ### 扩展开发篇 / Extensibility
@@ -60,7 +62,7 @@
 |[表达式扩展](./extensibility/expression-extension.md)|[Expression Extension](./extensibility/expression-extension.en.md)|自定义表达式|
 |[验证器](./extensibility/function-validator.md)|[Function Validator](./extensibility/function-validator.en.md)|函数验证机制|
 |[SqlBuilder](./extensibility/custom-sqlbuilder.md)|[SqlBuilder](./extensibility/custom-sqlbuilder.en.md)|SQL 方言扩展|
-|[Expr 序列化格式](./extensibility/expr-serialization.md)|[Expr Serialization Format](./extensibility/expr-serialization.en.md)|JSON 简洁模式与正常模式对比|
+|[Expr 序列化格式](./extensibility/expr-serialization.md)|[Expr Serialization Format](./extensibility/expr-serialization.en.md)|JSON 极简格式说明与示例|
 |[前端 QueryString 查询](./extensibility/frontend-querystring.md)|[Frontend QueryString](./extensibility/frontend-querystring.en.md)|用 URL 参数驱动后端 Expr 查询|
 |[前端原生 Expr 查询](./extensibility/frontend-native-expr.md)|[Frontend Native Expr](./extensibility/frontend-native-expr.en.md)|按 LiteOrm 序列化格式提交 Expr JSON|
 | [国产/兼容数据库 SqlBuilder 开发指南](./extensibility/domestic-database-sqlbuilder.md)|[Domestic/Compatible Database SqlBuilder Guide](./extensibility/domestic-database-sqlbuilder.en.md)|达梦、人大金仓、GaussDB、OceanBase、TiDB、GreatDB 接入指南|
@@ -81,6 +83,7 @@
 |[并发控制与读写分离](./typical-applications/concurrency-and-read-write-splitting.md)|[Concurrency and Read/Write Splitting](./typical-applications/concurrency-and-read-write-splitting.en.md)|时间戳乐观并发、事务边界、只读副本与读写一致性|
 |[按需投影](./typical-applications/query-projection.md)|[Projection on Demand](./typical-applications/query-projection.en.md)|四个业务需求对比先查实体再投影与查询时投影，覆盖列表页、导出、详情页与分组聚合|
 |[复杂查询实例](./typical-applications/complex-queries.md)|[Complex Query Examples](./typical-applications/complex-queries.en.md)|部门及下级部门订单、一份查询 JSON（含排序与分页）直接交给 Search、从查询中提取 filter、最近 7 天函数/参数、GenericSqlExpr 与自定义 FunctionExpr 两种树形实现、同一 filter 的 count 与当页、条件 JSON 保存重载、Lambda 构造 Query 对象传入解析与 SqlGen 调试|
+|[售后客服 AI 助手：订单查询与客服备注](./typical-applications/mcp-ai-data-access.md)|[Customer Service AI Assistant: Order Lookup and Support Notes](./typical-applications/mcp-ai-data-access.en.md)|客服订单查询与备注写入示例：API Key 绑定用户、角色隔离、MCP 工具调用与安全落地说明|
 
 ### 参考文档 / Reference
 

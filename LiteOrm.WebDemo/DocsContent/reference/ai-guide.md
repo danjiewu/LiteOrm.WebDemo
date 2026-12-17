@@ -826,24 +826,25 @@ var runningTotal = Func("SUM", Prop("Amount"))
 
 ## 十一、Expr JSON、前端查询与 SQL 调试
 
-序列化与反序列化直接使用 `System.Text.Json`（`ExprJsonConverter` 默认输出简洁模式）：
+序列化与反序列化直接使用 `System.Text.Json`（`ExprJsonConverter` 默认输出极简格式）：
 
 ```csharp
 string json = JsonSerializer.Serialize<Expr>(expr);
 Expr reloaded = JsonSerializer.Deserialize<Expr>(json)!;
 ```
 
-简洁模式标记：
+极简格式标记：
 
 | 标记 | 含义 |
 | --- | --- |
 | `#` | 列引用：`{"#":"Name"}`、`{"#":"T0.Name"}` |
-| `@` | 参数值：`{"@":42}`（反序列化为参数化 `ValueExpr`） |
-| 直接值 | 常量（`42`、`"abc"`、`{"$datetime":"..."}`） |
-| `$` | 操作符或片段类型：`{"$":"=="}`、`{"$":"func"}`、`{"$":"sql"}` |
-| `!` | 取反：`{"!":{"#":"IsActive"}}` |
-| `$and` / `$or` | 逻辑与 / 或 |
-| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段 |
+| `@` | 变量值（参数）：`{"@":42}`（反序列化为参数化 `ValueExpr`） |
+| 直接值 | 常量标量/数组裸写：`42`、`"abc"`、`[1,2,3]`；CLR 类型标记：`{"$datetime":"..."}` |
+| `$const` | 常量字典（仅字典类型常量使用）：`{"$const":{"a":1}}` |
+| `<op>` | 二元运算：`{"==":[{"#":"Name"},{"@":"alice"}]}`、`{">=":[{"#":"Age"},{"@":18}]}`；值二元：`{"+":[{"#":"X"},{"@":1}]}` |
+| `&` / `\|` / `!` | 逻辑与 / 或 / 非：`{"&":[...]}`、`{"\|":[...]}`、`{"!":<expr>}` |
+| `$fn` / `$agg` | 普通函数 / 聚合函数：`{"$fn":["SUM",{"#":"Price"}]}`、`{"$agg":["COUNT",{"#":"Id"}]}`、零参数 `{"$fn":["NOW"]}` |
+| `$where` / `$select` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` | 查询结构片段（SqlSegment 格式未变）；`{"$":"sql",...}` 用于 GenericSql 等特殊表达式 |
 
 - 片段按层嵌套：`$section` 包 `$orderby`，`$orderby` 包 `$where`；每层自身属性（`Skip`/`Take`、`OrderBys`、`Where`）与 `$标记` 同级。
 - 比较操作符：`==`、`!=`、`>`、`>=`、`<`、`<=`；字符串/集合操作符：`in`、`notin`、`like`、`notlike`、`contains`、`notcontains`、`startswith`、`notstartswith`、`endswith`、`notendswith`、`regexp`、`notregexp`。
@@ -872,7 +873,7 @@ foreach (Param p in sql.Params) Console.WriteLine($"{p.Name} = {p.Value}");
 ## 十二、安全与参数化
 
 - 所有业务值都经 `SqlBuildContext.OutputParams` 参数化，占位符 SQL Server/MySQL/PostgreSQL/SQLite 为 `@n`、Oracle 为 `:n`；不要把用户输入拼进 SQL 文本。
-- `Expr.Value(v)` 参数化；`Expr.Const(v)` 内联为常量（不参数化）。数值常量 / 布尔常量可能直接内联；字符串、`DateTime` 等始终参数化。
+- `Expr.Value(v)` 参数化；`Expr.Const(v)` 内联为常量（不参数化）。数值与布尔常量直接内联；字符串常量在 `SqlBuilder.TryAppendSqlLiteral` 支持时以 `'...'` 内联（单引号翻倍），含反斜杠或控制字符时退回参数化；`DateTime` 等其它类型参数化。
 - `null` 比较自动转 `IS NULL`（`Prop("X") == null` → `X IS NULL`），避免 `= NULL` 的语义错误。
 - `Contains` / `Like` 自动添加通配符并转义 `%`、`_`、`[`、`]`，确有通配符时追加 `ESCAPE '/'`。
 - 自定义 SQL 片段必须预注册，回调内用表达式渲染而不是字符串拼值：
@@ -946,7 +947,7 @@ SqlBuilder.Instance.RegisterDbValueConverter<SqlBuilder, string, OrderSettings>(
 
 ## 十五、日志、服务鉴权与远程服务
 
-- 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢查询日志由服务拦截器输出。
+- 日志：基于 `Microsoft.Extensions.Logging`。`[ServiceLog(LogLevel = ServiceLogLevel.Debug, LogFormat = LogFormat.Full)]` 可标在方法 / 类 / 接口；`IEntityServiceAsync<T>` 等内置接口默认 Debug 级；慢SQL日志由 `DbCommandProxy` 按单条 SQL 耗时输出，阈值通过数据源 `SlowQueryThreshold` 配置。
 - 服务鉴权：`[ServicePermission]`（要求已认证）、`[ServicePermission(AllowRoles = "Admin, Manager")]`、`[ServicePermission(true)]`（匿名）。需要注册 `IUserContext`（`IPrincipal UserPrincipal`）后角色才生效；未注册时放行；失败抛 `ServicePermissionException`。依赖 `RegisterLiteOrm()` 的 AOP。
 - 远程服务：两端共享 `[Service]` 接口定义；服务端 `builder.Services.AddRemoteServer()`，客户端 `AddRemoteService<T>()`（或 `AddRemoteServiceFactory<TFactory>()`）并配置 `RemoteServiceUri`。接口签名与本地调用完全一致。
 

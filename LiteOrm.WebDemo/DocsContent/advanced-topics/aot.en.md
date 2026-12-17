@@ -55,6 +55,7 @@ Four points deserve their own paragraph:
 
 - The source generator only looks at build properties: `IsAotCompatible`, `PublishAot`, `PublishTrimmed` or `IsTrimmable` set to `true` each trigger generation on their own; you do not have to wait for `dotnet publish`. Non-AOT builds generate nothing and fall back to the runtime reflection path.
 - The generator ships inside `LiteOrm.Common` (`analyzers/dotnet/cs`), so a NuGet reference to `LiteOrm` or `LiteOrm.Common` brings it in automatically. No hand-written `ProjectReference` is needed. The explicit reference in `LiteOrm.AotDemo` exists so the generator project can be compiled straight from the source tree.
+- When only `LiteOrm.Common` is referenced (without the core library), the generator skips the core-dependent `DataReaderMappers`; table metadata and property accessors are still generated, and reading falls back to the reflection path.
 - `EmitCompilerGeneratedFiles` is a debugging aid that writes generated code to disk for inspection; drop it for release builds.
 
 ## What the Source Generator Provides at Compile Time
@@ -74,7 +75,7 @@ The generated content can be controlled in fine grain with the assembly-level `L
     LiteOrm.Common.LiteOrmCodeGenKind.DataReaderMappers)]
 ```
 
-`Kinds` accepts `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`. Once declared, the attribute is the only source of truth and build properties are ignored; when absent, generators fall back to AOT auto-detection and generate everything. Declaring it in an ordinary build is a convenient way to verify AOT compatibility early.
+`Kinds` accepts `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`, plus three whole-set values: `All` (all five, and the default when the constructor argument is omitted), `Default` (0, equivalent to not declaring the attribute, so the AOT build properties still decide), and `Never` (generate nothing; wins over any other flag). Once you declare specific bits, the attribute is the only source of truth and build properties are ignored; declaring `Default` sends it back to auto-detection. When absent, generators fall back to AOT auto-detection and generate everything. Declaring it in an ordinary build is a convenient way to verify AOT compatibility early.
 
 ## Notes and Caveats
 

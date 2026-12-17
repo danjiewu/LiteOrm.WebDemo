@@ -1,5 +1,46 @@
 # 变更日志 (Changelog)
 
+## v8.2.7 (2026-12-17)
+
+### 破坏性变更
+
+- **鉴权模型调整**（`LiteOrm.Common` / `LiteOrm.Remote.Server`）：`RemoteCredentials` 移除 `ClientId` / `ClientSecret`，新增 `ApiKey`；`AuthGrantType` 仅保留 `Password` 与 `ApiKey`；服务端鉴权统一改用 `RemoteAuthenticationOptions` 与 `UseRemoteAuthentication()`，移除 `IRemoteAuthenticationHandler`。
+
+### 新特性
+
+- **MCP 服务**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：支持 stdio 与 Streamable HTTP，提供元数据、Expr 校验、数据访问工具、`liteorm://` 资源及实体/服务/方法筛选。
+- **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net11.0`）。
+- **统一鉴权**（`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：支持用户名密码与 API Key（请求头直接携带或登录换取 Bearer 票据）。
+- **联合索引**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`）：新增 `[TableIndex]` 与 `IndexDefinition` / `IndexInfo` 元数据，支持源生成与 AOT；建表及表结构同步时自动创建联合/唯一索引。
+
+### 改进
+
+- **Expr JSON 极简序列化**（`LiteOrm.Common`）：默认输出改为极简格式（`{"<op>":[L,R]}`、`&`/`|`、`$fn`/`$agg`、字典常量 `$const`），变量仍用 `@`，修复 `IsConst` 往返；反序列化兼容历史版本，文档同步更新。
+- **主键排序**（`LiteOrm.Common` / `LiteOrm`）：主键先按 `PropertyOrder` 排序，再按属性名排序。
+
+***
+
+## v8.2.6 (2026-12-08)
+
+### 破坏性变更
+
+- **慢SQL改为按单条 SQL 计时**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.DependencyInjection`）：移除 `ServiceInvokeInterceptor.SlowQueryThreshold`，改用数据源配置项 `SlowQueryThreshold`（默认 3 秒，0 表示不捕获），并逐级传递到 `DAOContextPool`、`DAOContext` 和 `DbCommandProxy`（创建后可修改）；`<SlowSQL>` 日志改由 `DbCommandProxy` 输出，不再输出 `<Slow>` 与整条 SQL 栈。
+
+### 修复
+
+- **避免同步上下文死锁**（`LiteOrm` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote` / `LiteOrm.Remote.Server`）：库内异步调用统一使用 `ConfigureAwait(false)`。
+
+***
+
+## v8.2.5 (2026-11-27)
+
+### 修复
+
+- **仅引用 LiteOrm.Common 时不再生成核心依赖代码**（`LiteOrm.Generators`）：未引用核心库时自动跳过 `DataReaderMappers`，表元数据与属性访问器照常生成。
+- **修正各数据库方言的建表语句**（`LiteOrm`）：修正 Oracle、达梦、MySQL、PostgreSQL、SQL Server 的列类型映射，并修正 SQLite 自增列语法（`AUTOINCREMENT` 仅用于单列 `INTEGER PRIMARY KEY`，自增列不再附加 `DEFAULT`）。
+
+***
+
 ## v8.2.4 (2026-11-26)
 
 ### 破坏性变更

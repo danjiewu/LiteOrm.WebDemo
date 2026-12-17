@@ -50,14 +50,14 @@ public class SaleOrder
     "$orderby": {
       "$where": null,
       "Where": {
-        "$and": [
-          { "$": "in", "Left": { "#": "DeptId" },
-            "Right": { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } },
-          { "$": ">=", "Left": { "#": "CreatedTime" },
-            "Right": { "$": "func", "AddDays": [ { "$": "func", "Now": [] }, { "@": -7 } ] } },
-          { "$": "==", "Left": { "#": "Status" }, "Right": { "@": 1 } },
-          { "$": ">=", "Left": { "#": "Amount" }, "Right": { "@": 100 } },
-          { "$": "contains", "Left": { "#": "OrderNo" }, "Right": { "@": "SO2026" } }
+        "&": [
+          { "in": [ { "#": "DeptId" },
+            { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } ] },
+          { ">=": [ { "#": "CreatedTime" },
+            { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] },
+          { "==": [ { "#": "Status" }, { "@": 1 } ] },
+          { ">=": [ { "#": "Amount" }, { "@": 100 } ] },
+          { "contains": [ { "#": "OrderNo" }, { "@": "SO2026" } ] }
         ]
       }
     },
@@ -83,10 +83,10 @@ List<SaleOrder> items = await orderService.SearchAsync(query, cancellationToken:
 
 关键点：
 
-- `$` 开头的键表示操作符或片段类型，`#` 表示列，`@` 表示参数，完整的形状见 [Expr JSON 序列化格式](../extensibility/expr-serialization.md)。
+- `$` 开头的键表示片段或特殊表达式（`$section`、`$fn`、`$sql` 等），`#` 表示列，`@` 表示参数，`&` / `|` / `!` 组合逻辑，二元运算写作 `{"<op>":[Left,Right]}`，常量标量直接裸写；完整的形状见 [Expr JSON 序列化格式](../extensibility/expr-serialization.md)。
 - 片段按层嵌套：`$section` 包住 `$orderby`，`$orderby` 包住 `$where`；每层的内层片段放在 `$标记` 对应的键上，自己的属性（`Skip` / `Take`、`OrderBys`、`Where`）与标记同级。
-- 可选条件不存在时，`$and` 数组里就没有对应节点，生成的 SQL 自然也不会多出条件。
-- 部门树使用 `$sql` 片段（见 §3），最近 7 天使用 `Now` / `AddDays` 函数（见 2.2）；它们和其它条件一样最终参数化为 `@0`、`@1`。`DeptSubTree` 处理器必须已在当前进程注册，否则片段会被渲染为空（见 5.4）。
+- 可选条件不存在时，`&` 数组里就没有对应节点，生成的 SQL 自然也不会多出条件。
+- 部门树使用 `{"$":"sql",...}` 片段（见 §3），最近 7 天使用 `NOW` / `AddDays` 函数（`{"$fn":[...]}`，见 2.2）；它们和其它条件一样最终参数化为 `@0`、`@1`。`DeptSubTree` 处理器必须已在当前进程注册，否则片段会被渲染为空（见 5.4）。
 - 排序在 `Amount` 之后追加 `Id` 作为唯一列兜底，避免翻页出现重复行或漏行。
 - 两条语句共用同一次反序列化的结果：`CountAsync` 只拿 `filter`，`SearchAsync` 拿整条 `query`，排序与分页不会进入计数 SQL。
 - 生产环境应先用 `ExprValidator` 校验这份 JSON，并限制前端可引用的字段与操作符，具体做法见[安全性](../advanced-topics/security.md)。
@@ -132,7 +132,7 @@ static LogicExpr? GetFilter(Expr? query)
 
 ### 2.1 计数与当页的分工
 
-`CountAsync` 只接受条件，内部会把它包装成 `WHERE` 并渲染 `SELECT Count(1)`，所以计数 SQL 不会带上排序和分页；`SearchAsync` 接受任意 `Expr`，内部用 Service 的实体类型补齐表与查询列，排序和分页会原样渲染。`$and` 里可以放任意多个条件，也可以只放一条，参数值全部由 `@` 节点携带并最终进入 `context.OutputParams`，不会被拼进 SQL 文本。`contains` 节点对应 Lambda 的 `Contains`，框架会给参数补上两侧通配符并负责转义与参数化。
+`CountAsync` 只接受条件，内部会把它包装成 `WHERE` 并渲染 `SELECT Count(1)`，所以计数 SQL 不会带上排序和分页；`SearchAsync` 接受任意 `Expr`，内部用 Service 的实体类型补齐表与查询列，排序和分页会原样渲染。`&` 数组里可以放任意多个条件，也可以只放一条，参数值全部由 `@` 节点携带并最终进入 `context.OutputParams`，不会被拼进 SQL 文本。`contains` 节点对应 Lambda 的 `Contains`，框架会给参数补上两侧通配符并负责转义与参数化。
 
 ### 2.2 「最近 7 天」：函数还是参数
 
@@ -140,12 +140,12 @@ static LogicExpr? GetFilter(Expr? query)
 
 ```json
 // 函数：每次执行都以数据库当前时间重新计算
-{ "$": ">=", "Left": { "#": "CreatedTime" },
-  "Right": { "$": "func", "AddDays": [ { "$": "func", "Now": [] }, { "@": -7 } ] } }
+{ ">=": [ { "#": "CreatedTime" },
+  { "$fn": [ "AddDays", { "$fn": [ "NOW" ] }, { "@": -7 } ] } ] }
 
 // 参数：时间点在生成 JSON 时就已固定
-{ "$": ">=", "Left": { "#": "CreatedTime" },
-  "Right": { "$datetime": "2026-10-18T13:53:02.2826566+08:00" } }
+{ ">=": [ { "#": "CreatedTime" },
+  { "$datetime": "2026-10-18T13:53:02.2826566+08:00" } ] }
 ```
 
 SQLite 把这两种写法分别渲染为：
@@ -162,13 +162,13 @@ SQLite 把这两种写法分别渲染为：
 
 MySQL 与 Oracle 则分别渲染为 ``DATE_ADD(NOW(), INTERVAL -7 DAY)`` 和 `(sysdate + NUMTODSINTERVAL(-7, 'DAY'))`，函数名与日期运算语法由各方言的 SqlBuilder 负责适配。
 
-服务端用 Lambda 或 `Expr` 构造同样的条件时，`DateTime.Now` 会被解析成 `Now()` 函数，只有显式常量才会成为参数：
+服务端用 Lambda 或 `Expr` 构造同样的条件时，`DateTime.Now` 会被解析成 `Now()` 函数；把时间点先算好、作为固定值传进去，才会变成普通参数：
 
 ```csharp
 // Lambda：DateTime.Now → Now() 函数
 Expr.Lambda<SaleOrder>(o => o.CreatedTime >= DateTime.Now.AddDays(-7))!;
 
-// 参数：先把时间算好，再作为常量
+// 参数：值先算好再传，DateTime 不在内联白名单里，渲染为 @0
 Expr.Const(DateTime.Now.AddDays(-7));
 ```
 
@@ -176,7 +176,7 @@ Expr.Const(DateTime.Now.AddDays(-7));
 
 ## 3. 部门树过滤
 
-1.3 的查询用部门子树替换了本部门的等值条件：`"$": "in"` 的右值不再是部门 Id，而是一个子树片段，其余条件保持不变。难点在于子树如何落到 SQL 里：Oracle 使用 `CONNECT BY`，其它方言使用递归 CTE。
+1.3 的查询用部门子树替换了本部门的等值条件：`in` 节点（`{"in":[Left,Right]}`）的右值不再是部门 Id，而是一个子树片段，其余条件保持不变。难点在于子树如何落到 SQL 里：Oracle 使用 `CONNECT BY`，其它方言使用递归 CTE。
 
 下面两种方式实现同一个 `DeptSubTree` 片段，任选其一即可，3.4 给出两种方式对应的 JSON。
 
@@ -267,7 +267,7 @@ SQL Server 输出同样的结构，只是不带 `RECURSIVE`（`WITH "DeptTree" A
 -- :0 = 1001
 ```
 
-注意 `WITH` 一定出现在语句根部而不是 `IN` 子查询内部：CTE 定义在主体渲染完成后才统一拼到最前面，因此子查询里只出现别名。也因此，CTE 里的参数编号排在主体条件之后——例如主体已有 `@0` 时，子树根 Id 就是 `@1`；参数按名称绑定，编号先后不影响执行。
+注意 `WITH` 一定出现在语句根部而不是 `IN` 子查询内部：CTE 定义在主体渲染完成后才统一拼到最前面，因此子查询里只出现别名。CTE 里的参数编号也因此排在主体条件之后。例如主体已有 `@0` 时，子树根 Id 就是 `@1`；参数按名称绑定，编号先后不影响执行。
 
 #### 3.1.3 让 Lambda 也能写
 
@@ -380,15 +380,15 @@ LambdaExprConverter.RegisterMethodHandler(
 方案 A 把右值换成一个带 `Arg` 的 `$sql` 节点，其中 `Arg` 按 `Expr` 的规则写成参数值：
 
 ```json
-{ "$": "in", "Left": { "#": "DeptId" },
-  "Right": { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } }
+{ "in": [ { "#": "DeptId" },
+  { "$": "sql", "Key": "DeptSubTree", "Arg": { "@": 1001 } } ] }
 ```
 
 方案 B 把右值换成一个函数调用节点，参数数组里同样只有一个部门 Id：
 
 ```json
-{ "$": "in", "Left": { "#": "DeptId" },
-  "Right": { "$": "func", "DeptSubTree": [ { "@": 1001 } ] } }
+{ "in": [ { "#": "DeptId" },
+  { "$fn": [ "DeptSubTree", { "@": 1001 } ] } ] }
 ```
 
 只替换这一个条件节点而保持其余节点不动，得到的就是「部门树 + 最近 7 天 + 可选条件」这份新的查询 JSON。
@@ -397,14 +397,14 @@ LambdaExprConverter.RegisterMethodHandler(
 
 ### 4.1 排序与分页的 JSON 形状
 
-排序和分页不是额外的请求参数，而是查询 JSON 的两个片段层。查询不需要 `$select` 和 `$table`，最外层直接是分页片段 `$section`，它的源是排序片段 `$orderby`，排序片段的源才是条件片段 `$where`；由于没有指定表，`$where` 的值写成 `null`，交给 `Search` 用实体类型补上：
+排序和分页在查询 JSON 里各自占一个片段层，不属于普通请求参数。查询不需要 `$select` 和 `$table`，最外层直接是分页片段 `$section`，它的源是排序片段 `$orderby`，排序片段的源才是条件片段 `$where`；由于没有指定表，`$where` 的值写成 `null`，交给 `Search` 用实体类型补上：
 
 ```json
 {
   "$section": {
     "$orderby": {
       "$where": null,
-      "Where": { "$and": [ ... ] }
+      "Where": { "&": [ ... ] }
     },
     "OrderBys": [
       { "Field": { "#": "Amount" }, "Asc": false },
@@ -508,7 +508,7 @@ query = SetFilter(query, (LogicExpr?)JsonSerializer.Deserialize<Expr>(store.Load
 
 ### 5.2 重载后「最近 7 天」的两种语义
 
-2.2 中的两种写法在重载后的含义完全不同。函数形式（`$func` 里的 `Now` 与 `AddDays`）保存的是「最近 7 天」这个规则，今天打开是 10-18 到 10-25，下周打开就是 10-25 到 11-01，因此适合实时看板与常驻筛选器。参数形式（`$datetime`）保存的是「10-18 以来」这个事实，过多久重跑结果都一样，因此适合对账、导出与审计留痕。判断标准也很直接：如果用户在界面上明确选了日期区间，就应该用参数；如果用户选的是「最近 N 天」这种相对选项，就应该用函数。
+2.2 中的两种写法在重载后的含义完全不同。函数形式（`$fn` 里的 `NOW` 与 `AddDays`）保存的是「最近 7 天」这个规则，今天打开是 10-18 到 10-25，下周打开就是 10-25 到 11-01，因此适合实时看板与常驻筛选器。参数形式（`$datetime`）保存的是「10-18 以来」这个事实，过多久重跑结果都一样，因此适合对账、导出与审计留痕。判断标准也很直接：如果用户在界面上明确选了日期区间，就应该用参数；如果用户选的是「最近 N 天」这种相对选项，就应该用函数。
 
 ### 5.3 重载后继续叠加条件
 
@@ -680,7 +680,7 @@ Console.WriteLine(sqlGen.ToSql(GetFilter(query)!).Sql == sqlGen.ToSql(reloaded).
 
 - 树形 SQL 为空：`DeptSubTree` 的 key 没有注册，或者 `GenericSqlExpr` 没有走 `AsValue()`。
 - SQLite 出现 `CONNECT BY`：`RegisterFunctionSqlHandler` 没有注册到 `OracleBuilder` 这类具体类型上。
-- 重载后 SQL 变了：保存的是函数还是参数，先看 JSON 里是 `"Now"` 还是 `"$datetime"`。
+- 重载后 SQL 变了：保存的是函数还是参数，先看 JSON 里是 `$fn`（如 `NOW` / `AddDays`）还是 `"$datetime"`。
 - 排序或分页没有生效：确认 JSON 中存在 `$orderby` / `$section` 层，并且它们位于正确的层级。
 - 重载失败：检查 `Arg` 是否按 Expr JSON 书写，数值参数应写成 `{"@": 1001}`。
 - 翻页重复：排序缺少唯一列兜底。

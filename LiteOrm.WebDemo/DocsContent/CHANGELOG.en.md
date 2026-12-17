@@ -1,5 +1,46 @@
 # Changelog
 
+## v8.2.7 (2026-12-17)
+
+### Breaking Changes
+
+- **Authentication model changes** (`LiteOrm.Common` / `LiteOrm.Remote.Server`): `RemoteCredentials` drops `ClientId` / `ClientSecret` and adds `ApiKey`; `AuthGrantType` keeps only `Password` and `ApiKey`; server authentication now uses `RemoteAuthenticationOptions` and `UseRemoteAuthentication()`, removing `IRemoteAuthenticationHandler`.
+
+### New Features
+
+- **MCP service** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): supports stdio and Streamable HTTP, with metadata, Expr validation, data access tools, `liteorm://` resources, and entity/service/method filtering.
+- **Unified authentication** (`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): supports username/password and API Key (direct header or sign-in for a Bearer ticket).
+- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net11.0`).
+- **Composite indexes** (`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`): added `[TableIndex]` attribute and `IndexDefinition` / `IndexInfo` metadata with source generation and AOT support; composite/unique indexes are created during table creation and schema synchronization.
+
+### Improvements
+
+- **Minimal Expr JSON serialization** (`LiteOrm.Common`): default output now uses the minimal format (`{"<op>":[L,R]}`, `&`/`|`, `$fn`/`$agg`, dictionary constants via `$const`), variables stay `@`, `IsConst` round-tripping fixed; deserialization remains compatible with historical versions, docs updated.
+- **Primary key ordering** (`LiteOrm.Common` / `LiteOrm`): primary keys are now ordered by `PropertyOrder`, then by property name.
+
+***
+
+## v8.2.6 (2026-12-08)
+
+### Breaking Changes
+
+- **Slow-SQL timing is now per statement** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.DependencyInjection`): `ServiceInvokeInterceptor.SlowQueryThreshold` was removed in favor of the data-source option `SlowQueryThreshold` (default 3 seconds; 0 disables), propagated through `DAOContextPool`, `DAOContext`, and `DbCommandProxy` (mutable after creation); `<SlowSQL>` is now emitted by `DbCommandProxy`, and the `<Slow>` entry plus full SQL-stack dump are no longer produced.
+
+### Fixes
+
+- **Avoid deadlocks under a synchronization context** (`LiteOrm` / `LiteOrm.DependencyInjection` / `LiteOrm.Remote` / `LiteOrm.Remote.Server`): library asynchronous calls now use `ConfigureAwait(false)`.
+
+***
+
+## v8.2.5 (2026-11-27)
+
+### Fixes
+
+- **No core-dependent code when only `LiteOrm.Common` is referenced** (`LiteOrm.Generators`): `DataReaderMappers` are skipped without the core library, while table metadata and property accessors are still generated.
+- **Fixed CREATE TABLE generation across dialects** (`LiteOrm`): corrected column type mappings for Oracle, Dameng, MySQL, PostgreSQL, and SQL Server, and fixed SQLite identity syntax (`AUTOINCREMENT` only for a single-column `INTEGER PRIMARY KEY`; identity columns no longer carry `DEFAULT`).
+
+***
+
 ## v8.2.4 (2026-11-26)
 
 ### Breaking Changes

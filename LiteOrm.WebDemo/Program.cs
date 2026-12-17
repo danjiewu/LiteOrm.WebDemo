@@ -25,6 +25,21 @@ builder.Services.AddRemoteServer()
     return new DocsService(path);
 });
 
+// MCP 服务：配置见 appsettings.json 的 Mcp 节点
+var mcpSection = builder.Configuration.GetSection("Mcp");
+var mcpEnabled = mcpSection.GetValue("Enabled", true);
+var mcpPath = mcpSection.GetValue("Path", "/mcp") ?? "/mcp";
+if (mcpEnabled)
+{
+    builder.Services.AddLiteOrmMcpGateway(options =>
+    {
+        options.ServerName = mcpSection.GetValue("ServerName", "liteorm-webdemo") ?? "liteorm-webdemo";
+        options.EnableWriteOperations = mcpSection.GetValue("EnableWriteOperations", false);
+        options.MaxRows = mcpSection.GetValue("MaxRows", 200);
+        options.Assemblies = new[] { System.Reflection.Assembly.GetExecutingAssembly() };
+    });
+}
+
 builder.Services
     .AddControllers()
     .AddJsonOptions(options =>
@@ -105,6 +120,10 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapDemoEndpoints();
 app.MapRemoteInvokeEndpoint();
+if (mcpEnabled)
+{
+    app.MapLiteOrmMcp(mcpPath);
+}
 app.MapSqlToExprEndpoints();
 app.MapExprQueryEndpoints();
 app.MapDocsEndpoints();

@@ -3,6 +3,12 @@
 `LiteOrm` 与 `LiteOrm.Common` 可以在 NativeAOT 下发布。开启 `PublishAot` 后，编译期由 `LiteOrm.Generators` 源生成器接替运行期反射与 `Expression.Compile()` 的工作，运行期不再依赖动态代码，裁剪告警也随之清零。仓库里的 `LiteOrm.AotDemo` 是端到端验证示例，覆盖单表 CRUD、实体关联、投影聚合、JSON 与计算列、事务与固定过滤五类场景。
 
 > 注意：`LiteOrm.DependencyInjection` 基于 Autofac / Castle DynamicProxy，依赖运行时反射与动态程序集生成，**不支持 NativeAOT**。AOT 场景请使用基础库 `AddLiteOrm()` 进行纯 MS DI 注册。
+>
+> `LiteOrm.Remote` / `LiteOrm.Remote.Server` 同样不支持 NativeAOT。`LiteOrm.Cli` 是例外：它不引用 `LiteOrm.Remote`/Castle/DI，只依赖 `LiteOrm.Mcp`（`IsAotCompatible`，提供源生成 `LiteOrmMcpJsonContext`），内置轻量 `HttpClient` 远程调用客户端，可单一 `net10.0` 目标通过 NativeAOT 发布：
+>
+> ```bash
+> dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+> ```
 
 本文讲两件事：NativeAOT 与 JIT 的用法差在哪里，以及迁过去之前要注意什么。
 
@@ -18,7 +24,7 @@
 | `SqlBuilder` / `DbConnection` 派生类型 | 运行期按类型名解析 | 编译期枚举派生类型，预注册到 `TypeResolverHelper` |
 | `[AutoRegister]` 服务 | 运行时扫程序集注册 | 编译期生成 MS DI 注册代码，模块初始化器登记 |
 | DI 线路 | `AddLiteOrm()` 或 `RegisterLiteOrm()` | 只能 `AddLiteOrm()`，且没有 AOP |
-| 远程调用 | `LiteOrm.Remote` 可用 | `LiteOrm.Remote` / `LiteOrm.Remote.Server` 不可用 |
+| 远程调用 | `LiteOrm.Remote` 可用 | `LiteOrm.Remote` / `LiteOrm.Remote.Server` 不可用；`LiteOrm.Cli` 使用内置轻量 HTTP 客户端与源生成 JSON，可 NativeAOT 发布 |
 | 首次查询 | 现场编译映射委托 | 直接用生成好的委托 |
 
 ```mermaid
@@ -56,6 +62,7 @@ flowchart TB
 
 - 源生成器只认构建属性：`IsAotCompatible`、`PublishAot`、`PublishTrimmed`、`IsTrimmable` 任意一个为 `true` 都会触发生成，不必等到 `dotnet publish`。非 AOT 构建不生成代码，走反射路径。
 - 生成器由 `LiteOrm.Common` 打包（`analyzers/dotnet/cs`）。NuGet 方式引用 `LiteOrm` 或 `LiteOrm.Common` 即自动带入，不需要手写 `ProjectReference`。`LiteOrm.AotDemo` 里那条显式引用，是为了在源码树内直接编译生成器工程。
+- 仅引用 `LiteOrm.Common`、未引用核心库时，生成器不产出依赖核心库的 `DataReaderMappers`，表元数据与属性访问器照常生成，读取走反射兜底路径。
 - `EmitCompilerGeneratedFiles` 只影响调试，用来把生成代码落到磁盘上核对，发布时可以去掉。
 
 ## 源生成器在编译期提供的能力
@@ -75,7 +82,7 @@ flowchart TB
     LiteOrm.Common.LiteOrmCodeGenKind.DataReaderMappers)]
 ```
 
-`Kinds` 可取 `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`。声明了它，就以定义为唯一依据，不再看构建属性。未声明时按 AOT 状态自动全量生成。在普通构建里显式声明，可以提前验证 AOT 兼容性。
+`Kinds` 可取 `TableInfo` / `DataReaderMappers` / `PropertyAccessors` / `AotTypeRegistration` / `AutoRegister`，另有三档整体取值：`All`（五项全开，不传构造参数时的默认值）、`Default`（0，与不声明等价，仍按 AOT 构建属性判定）、`Never`（关闭全部，与其他位组合时优先）。声明具体位后，就以定义为唯一依据，不再看构建属性；声明 `Default` 则退回自动判定。未声明时按 AOT 状态自动全量生成。在普通构建里显式声明，可以提前验证 AOT 兼容性。
 
 ## 注意事项
 
