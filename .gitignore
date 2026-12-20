@@ -41,6 +41,7 @@ msbuild.wrn
 /.trae/documents
 /count_code.ps1
 /LiteOrm.Demo/demo.db
+/LiteOrm.Demo/LiteOrm.Demo.db
 /docs/series
 /.workbuddy/
 /.trae-html-share-packages/LiteOrm.WebDemo/wwwroot
