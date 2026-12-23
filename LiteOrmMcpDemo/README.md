@@ -167,17 +167,10 @@ using LiteOrmMcpDemo;
 using LiteOrm.DependencyInjection;
 using LiteOrm.Remote.Server;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Logging;
 
 const string ApiKey = "liteorm-demo-key";
 
 var builder = WebApplication.CreateBuilder(args);
-
-// 控制台日志
-builder.Logging.ClearProviders();
-builder.Logging.AddConsole();
-builder.Logging.SetMinimumLevel(LogLevel.Information);
-builder.Logging.AddFilter("LiteOrm", LogLevel.Debug);
 
 // 注册 LiteOrm
 builder.Host.RegisterLiteOrm();
