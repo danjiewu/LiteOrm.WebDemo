@@ -2,7 +2,7 @@
 
 `liteorm-cli` is an independent command-line client for LiteOrm. It shares the same gateway contract `ILiteOrmMcpGateway` with the MCP tools, supporting entity/service metadata queries, Expr JSON validation, data reads/writes, and running as an MCP stdio server.
 
-- Single target framework `net10.0`, with `IsAotCompatible=true` and `PublishAot=true`; supports NativeAOT publishing directly.
+- Multi-target frameworks `net10.0` / `net11.0`, with `IsAotCompatible=true` and `PublishAot=true`; supports NativeAOT publishing directly.
 - Does not depend on `LiteOrm.Remote` / Castle DynamicProxy / DI containers; only depends on `LiteOrm.Mcp` (which transitively brings `LiteOrm.Common` + `ModelContextProtocol.Core`).
 - Remote calls use a built-in lightweight `HttpClient` and speak the `RemoteInvocationRequest` JSON protocol to `LiteOrm.Remote.Server`.
 - For application scenarios and unified authentication examples, see [Data Access for AI Assistants (MCP and CLI)](../typical-applications/mcp-ai-data-access.en.md); for MCP service architecture and protocols, see [MCP Service](./mcp.en.md).
@@ -24,10 +24,10 @@ dotnet build LiteOrm.Cli/LiteOrm.Cli.csproj -c Release
 ### 1.2 NativeAOT Publishing
 
 ```bash
-dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
 ```
 
-The published artifact is located at `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`, a native executable with no JIT runtime dependency. The CLI disables reflection-based JSON serialization (`JsonSerializerIsReflectionEnabledByDefault=false`); remote calls and output use the source-generated `LiteOrmMcpJsonContext` from `LiteOrm.Mcp`.
+Use `-f` to choose `net10.0` or `net11.0`. For `net10.0`, the published artifact is located at `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`, a native executable with no JIT runtime dependency. The CLI disables reflection-based JSON serialization (`JsonSerializerIsReflectionEnabledByDefault=false`); remote calls and output use the source-generated `LiteOrmMcpJsonContext` from `LiteOrm.Mcp`.
 
 ## 2. Server Setup
 
@@ -67,7 +67,9 @@ builder.Services.AddLiteOrmMcpGateway(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    options.EnableWriteOperations = false; // set to true when CLI writes are needed
+    // Read-only by default (ToolFilter = null, all read tools allowed); for CLI writes or service invocation configure ToolFilter to allow the tools
+    // Note: a custom ToolFilter also guards read/write/service-invocation gateway methods, so read tool calls must be allowed by name too
+    // e.g. options.ToolFilter = name => true;
 });
 
 var app = builder.Build();
@@ -94,7 +96,7 @@ CLI connection settings:
 | `--password <password>` | Remote sign-in password; falls back to `LITEORM_PASSWORD` |
 | `--signin-path <path>` | Remote sign-in path, default `api/remote/signin`; falls back to `LITEORM_SIGNIN_PATH` |
 | `--header <Name: Value>` | Additional HTTP request header; may be repeated (e.g. `--header "Authorization: Bearer <token>"`) |
-| `--allow-write` | Allow write data commands or expose write tools to MCP clients |
+| `--allow-write` | Allow write data commands or expose write tools (including `liteorm_service_invoke`) to MCP clients |
 | `--help`, `-h` | Show help |
 | `--version`, `-v` | Show version |
 
@@ -173,11 +175,14 @@ Successful results are written as formatted JSON to stdout by default; errors ar
 liteorm-cli
 ├─ entity list            [--keyword <text>] [--data-source <name>]
 ├─ entity describe <name> [--entity <name>]
+├─ entity relations <name> [--entity <name>]
 ├─ service list           [--keyword <text>]
 ├─ service describe <name>[--service <name>]
 ├─ expr validate          --expr <json|@file> [--entity <name>] [--mode query|minimum|any]
 ├─ data query             --entity <name> [--filter <json|@file>] [--order-by "Field:asc,Other:desc"]
 │                         [--skip <n>] [--take <n>] [--table-args a,b] [--include-total]
+├─ data query-dynamic     --entity <name> --select-expr <json|@file> [--result-type <type>]
+│                         [--table-args a,b] [--include-total]
 ├─ data count             --entity <name> [--filter <json|@file>] [--table-args a,b]
 ├─ data get               --entity <name> --id <value|json> [--table-args a,b]
 ├─ data insert            --entity <name> --data <json|@file> [--table-args a,b] --allow-write
@@ -193,11 +198,13 @@ liteorm-cli
 liteorm-cli entity list --keyword User
 liteorm-cli entity list --data-source SQLite
 liteorm-cli entity describe User
+liteorm-cli entity relations User
 liteorm-cli service list --keyword User
 liteorm-cli service describe IEntityViewService
 ```
 
-- `entity describe` displays columns, primary key, identity, timestamp, insertable/updatable columns, and joined tables.
+- `entity describe` displays columns, primary key, identity, timestamp, insertable/updatable columns, joined tables, and table-level indexes.
+- `entity relations` displays forward and reverse table relationships (source/target entities and key property mappings).
 - `service describe` displays service methods/parameters and permission summaries, supporting generic service names and `[ServiceMethod]` alias rules.
 
 ### 4.2 Expr Validation
@@ -208,7 +215,7 @@ liteorm-cli expr validate --expr @filter.json --mode query
 ```
 
 - `mode`: `query` (default), `minimum`, `any`.
-- Validates the expression only; does not generate or execute SQL. When `entity` is provided, it verifies that the entity exists.
+- Validates expression syntax/structure only; does not generate or execute SQL and does not validate column/property names. When `entity` is provided, it verifies that the entity exists; verify column names against `columns[].propertyName` from `entity describe`.
 
 ### 4.3 Data Reads
 
@@ -219,9 +226,17 @@ liteorm-cli data query --entity User \
 
 liteorm-cli data count --entity User --filter @filter.json
 liteorm-cli data get --entity User --id 1
+
+# Dynamic projection query: omit --result-type to read rows as dictionaries (SearchAsDict)
+liteorm-cli data query-dynamic --entity User --select-expr @select.json
+
+# Specify --result-type to read typed projection rows (SearchAs<TResult>)
+liteorm-cli data query-dynamic --entity User --select-expr @select.json --result-type MyApp.UserSummary
 ```
 
-- `--order-by` supports `Field:asc,Other:desc`, `-Field` (descending), and `Field desc`.
+- `--order-by` supports `Field:asc,Other:desc`, `-Field` (descending), and `Field desc`; field names are validated against entity/view properties, and invalid fields return an error listing available fields.
+- `--filter` accepts LogicExpr JSON or `@file`; the CLI validates it as a logic expression and rejects non-logic expressions.
+- `data query-dynamic` runs dynamic projection queries: `--select-expr <json|@file>` is required and supplies a complete `QueryExpr` JSON; when `--result-type` is omitted, `SearchAsDict` returns rows as dictionaries keyed by column name/alias; when `--result-type <type>` is specified, `SearchAs<TResult>` returns typed projection rows.
 - `--id` is parsed as a JSON literal first: `123` → number, `true` → boolean, `[1,"a"]` → composite key array; if parsing fails it is treated as a plain string, so string keys can be passed directly as `--id abc`.
 - `take` is capped by the server's `MaxRows` (default 200).
 - `--table-args a,b` applies to sharded entities; `tableArgs` is passed through to Common interfaces supporting sharding.
@@ -231,7 +246,7 @@ liteorm-cli data get --entity User --id 1
 Write operations have two gates:
 
 1. The CLI command must include `--allow-write`;
-2. The server must configure `EnableWriteOperations = true`.
+2. The server must allow the write tools through `ToolFilter` (e.g. `ToolFilter = name => true` or by tool name).
 
 ```bash
 liteorm-cli data insert --entity User --data '{"name":"alice","age":18}' --allow-write
@@ -259,7 +274,7 @@ liteorm-cli mcp serve --remote http://localhost:5000
 liteorm-cli mcp serve --remote http://localhost:5000 --api-key "alice-key"
 liteorm-cli mcp serve --remote http://localhost:5000 --api-key "alice-key" --api-key-login
 liteorm-cli mcp serve --remote http://localhost:5000 --username alice --password demo-password
-# Enable write tools (server still requires EnableWriteOperations=true):
+# Enable write tools (the server still needs ToolFilter to allow them):
 liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "alice-key"
 ```
 
@@ -277,7 +292,7 @@ Example client configuration:
 ```
 
 - stdout carries only MCP JSON-RPC; startup messages and logs go to stderr.
-- Without `--allow-write`, only the 8 read-only tools are exposed; with `--allow-write`, all 12 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
+- Without `--allow-write`, only the 12 read-only tools are exposed; with `--allow-write`, all 17 tools (data write tools and `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools; rejected errors contain the tool name and `tool_disabled`).
 - The protocol layer is provided by the SDK's `StdioServerTransport`; the server name is `liteorm-cli-mcp`.
 - For more MCP tool/resource configuration, see [MCP Service](./mcp.en.md).
 
@@ -309,7 +324,9 @@ liteorm-cli data get --entity User --id 1
 |-|-|
 | Exit code `2` | Usage error: check `--remote` / `LITEORM_REMOTE`, required options, and whether write commands include `--allow-write` |
 | Exit code `1` with entity not found | Run `entity list` first to confirm the entity short name, then `entity describe` |
-| Write operation rejected | Confirm the server has `EnableWriteOperations = true` and the CLI has `--allow-write` |
+| Write operation rejected | Confirm the server `ToolFilter` allows the write tool (default `null` is read-only: read tools allowed, write tools and `liteorm_service_invoke` denied) and the CLI has `--allow-write`; a custom `ToolFilter` also guards read tools |
+| Tool rejected (`tool_disabled`) | The server's custom `ToolFilter` does not allow that tool name; adjust the server `ToolFilter` using the `liteorm_*` name in the error; `ToolFilter` is static tool-name filtering only and does not provide per-request authorization |
+| Result too large (`output_too_large`) | Query/read output exceeds the server `MaxOutputCharacters` (covering all data tools and resource reads); reduce rows/projected columns or adjust the server limit per policy |
 | Connection failure / HTTP 401 | Check the server address, `api/remote/invoke` or `--invoke-path`; verify `--api-key`/`LITEORM_API_KEY`, `--username/--password`, `--header`, header name, and sign-in path match the server |
 | Sign-in failed (exit code 1) | Wrong username/password or API key, or the server did not configure `Authentication.ValidateCredentials` / `ValidateApiKey`; verify credentials and ensure `UseRemoteAuthentication()` is called before endpoints |
 | HTTP 403 | Credentials are valid but the user lacks the required role; check roles in the server principal or authorization policy |
@@ -319,7 +336,7 @@ liteorm-cli data get --entity User --id 1
 
 ### 8.1 Project and Dependency Boundaries
 
-`LiteOrm.Cli` (console program, assembly `liteorm-cli`, single target framework `net10.0`, `IsAotCompatible=true`, `PublishAot=true`, `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`; references only `LiteOrm.Mcp`, with no `LiteOrm.Remote`, DI, or server host packages):
+`LiteOrm.Cli` (console program, assembly `liteorm-cli`, multi-target frameworks `net10.0` / `net11.0`, `IsAotCompatible=true`, `PublishAot=true`, `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`; references only `LiteOrm.Mcp`, with no `LiteOrm.Remote`, DI, or server host packages):
 
 | File | Responsibility |
 |-|-|
@@ -338,7 +355,7 @@ liteorm-cli data get --entity User --id 1
 - The protocol layer comes from `ModelContextProtocol.Core` transitively via `LiteOrm.Mcp`: the CLI builds `McpServerOptions` through `LiteOrmMcpServerBuilder.Apply` and runs stdio using SDK `StdioServerTransport` and `McpServer.Create(...)`, without referencing `LiteOrm.Remote.Server`.
 - Remote calls and output use source-generated `LiteOrmMcpJsonContext` (`JsonSerializerIsReflectionEnabledByDefault=false`), so NativeAOT requires no reflection-based serialization.
 - Startup messages go to stderr; stdout carries only MCP JSON-RPC responses.
-- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 12 tools are exposed, and actual writes remain subject to the server's `EnableWriteOperations`.
+- The tool list is determined by local `LiteOrmMcpOptions`: without `--allow-write`, only read-only tools are exposed; with `--allow-write`, all 17 tools (including `liteorm_service_invoke`) are exposed, and actual calls remain subject to the server's `ToolFilter` (a custom `ToolFilter` also guards read tools).
 
 ### 8.4 Tests and Verification
 

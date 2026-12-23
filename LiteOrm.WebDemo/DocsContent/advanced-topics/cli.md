@@ -2,7 +2,7 @@
 
 `liteorm-cli` 是 LiteOrm 的独立命令行客户端，与 MCP 工具共享同一网关契约 `ILiteOrmMcpGateway`，用于查询实体/服务元数据、校验 Expr JSON、执行数据读写，以及作为 MCP stdio 服务端运行。
 
-- 单一目标框架 `net10.0`，`IsAotCompatible=true`、`PublishAot=true`，可直接 NativeAOT 发布。
+- 多目标框架 `net10.0` / `net11.0`，`IsAotCompatible=true`、`PublishAot=true`，可直接 NativeAOT 发布。
 - 不依赖 `LiteOrm.Remote` / Castle 动态代理 / DI 容器，仅依赖 `LiteOrm.Mcp`（传递 `LiteOrm.Common` + `ModelContextProtocol.Core`）。
 - 远程调用使用内置轻量 `HttpClient`，按 `RemoteInvocationRequest` JSON 协议访问 `LiteOrm.Remote.Server`。
 - 应用场景与统一鉴权示例见 [AI 助手数据访问（MCP 与 CLI）](../typical-applications/mcp-ai-data-access.md)，MCP 服务架构与协议见 [MCP 服务](./mcp.md)。
@@ -24,10 +24,10 @@ dotnet build LiteOrm.Cli/LiteOrm.Cli.csproj -c Release
 ### 1.2 NativeAOT 发布
 
 ```bash
-dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 --self-contained
+dotnet publish LiteOrm.Cli/LiteOrm.Cli.csproj -c Release -r win-x64 -f net10.0 --self-contained
 ```
 
-发布产物位于 `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`，为原生可执行文件，无 JIT 运行时依赖。CLI 关闭了反射式 JSON 序列化（`JsonSerializerIsReflectionEnabledByDefault=false`），远程调用与输出均使用 `LiteOrm.Mcp` 的源生成 `LiteOrmMcpJsonContext`。
+`-f` 可指定 `net10.0` 或 `net11.0`。以 `net10.0` 为例，发布产物位于 `LiteOrm.Cli/bin/Release/net10.0/win-x64/publish/liteorm-cli.exe`，为原生可执行文件，无 JIT 运行时依赖。CLI 关闭了反射式 JSON 序列化（`JsonSerializerIsReflectionEnabledByDefault=false`），远程调用与输出均使用 `LiteOrm.Mcp` 的源生成 `LiteOrmMcpJsonContext`。
 
 ## 二、服务端准备
 
@@ -67,7 +67,9 @@ builder.Services.AddLiteOrmMcpGateway(options =>
 {
     options.Assemblies = new[] { typeof(MyEntity).Assembly };
     options.EntityTypes = new[] { typeof(MyEntity) };
-    options.EnableWriteOperations = false; // 需要 CLI 写操作时设为 true
+    // 默认只读（ToolFilter 为 null，所有读工具放行）；需要 CLI 写操作或服务调用时配置 ToolFilter 放行对应工具
+    // 注意：自定义 ToolFilter 同时约束读/写/服务调用网关方法，读工具调用也需按工具名放行
+    // 例如：options.ToolFilter = name => true;
 });
 
 var app = builder.Build();
@@ -94,7 +96,7 @@ CLI 连接配置：
 | `--password <password>` | 远程登录密码；缺省读取 `LITEORM_PASSWORD` |
 | `--signin-path <path>` | 远程登录路径，默认 `api/remote/signin`；缺省读取 `LITEORM_SIGNIN_PATH` |
 | `--header <Name: Value>` | 额外远程请求头，可重复传入（如 `--header "Authorization: Bearer <token>"`） |
-| `--allow-write` | 允许执行写数据命令，或向 MCP 客户端暴露写工具 |
+| `--allow-write` | 允许执行写数据命令，或向 MCP 客户端暴露写工具（含 `liteorm_service_invoke`） |
 | `--help`, `-h` | 显示帮助 |
 | `--version`, `-v` | 显示版本 |
 
@@ -173,11 +175,14 @@ curl -s http://localhost:5000/api/remote/signin \
 liteorm-cli
 ├─ entity list            [--keyword <text>] [--data-source <name>]
 ├─ entity describe <name> [--entity <name>]
+├─ entity relations <name> [--entity <name>]
 ├─ service list           [--keyword <text>]
 ├─ service describe <name>[--service <name>]
 ├─ expr validate          --expr <json|@file> [--entity <name>] [--mode query|minimum|any]
 ├─ data query             --entity <name> [--filter <json|@file>] [--order-by "Field:asc,Other:desc"]
 │                         [--skip <n>] [--take <n>] [--table-args a,b] [--include-total]
+├─ data query-dynamic     --entity <name> --select-expr <json|@file> [--result-type <type>]
+│                         [--table-args a,b] [--include-total]
 ├─ data count             --entity <name> [--filter <json|@file>] [--table-args a,b]
 ├─ data get               --entity <name> --id <value|json> [--table-args a,b]
 ├─ data insert            --entity <name> --data <json|@file> [--table-args a,b] --allow-write
@@ -193,11 +198,13 @@ liteorm-cli
 liteorm-cli entity list --keyword User
 liteorm-cli entity list --data-source SQLite
 liteorm-cli entity describe User
+liteorm-cli entity relations User
 liteorm-cli service list --keyword User
 liteorm-cli service describe IEntityViewService
 ```
 
-- `entity describe` 展示列、主键、自增、时间戳、可插入/可更新列与关联表。
+- `entity describe` 展示列、主键、自增、时间戳、可插入/可更新列、关联表与表级索引。
+- `entity relations` 展示实体的正向与反向关联关系（来源/目标实体及键属性映射）。
 - `service describe` 展示服务方法/参数及权限摘要，支持泛型服务名与 `[ServiceMethod]` 别名规则。
 
 ### 4.2 Expr 校验
@@ -208,7 +215,7 @@ liteorm-cli expr validate --expr @filter.json --mode query
 ```
 
 - `mode`：`query`（默认）、`minimum`、`any`。
-- 仅校验表达式，不生成或执行 SQL；需要 `entity` 时校验实体是否存在。
+- 仅校验表达式语法/结构，不生成或执行 SQL，也不校验列名/属性名；需要 `entity` 时校验实体是否存在，列名需对照 `entity describe` 的 `columns[].propertyName`。
 
 ### 4.3 数据读取
 
@@ -219,9 +226,17 @@ liteorm-cli data query --entity User \
 
 liteorm-cli data count --entity User --filter @filter.json
 liteorm-cli data get --entity User --id 1
+
+# 动态投影查询：省略 --result-type 时按字典读取（SearchAsDict）
+liteorm-cli data query-dynamic --entity User --select-expr @select.json
+
+# 指定 --result-type 时按类型读取（SearchAs<TResult>）
+liteorm-cli data query-dynamic --entity User --select-expr @select.json --result-type MyApp.UserSummary
 ```
 
-- `--order-by` 支持 `Field:asc,Other:desc`、`-Field`（降序）、`Field desc`。
+- `--order-by` 支持 `Field:asc,Other:desc`、`-Field`（降序）、`Field desc`；字段名会按实体/视图属性校验，非法字段返回错误并列出可用字段。
+- `--filter` 传入 LogicExpr JSON 或 `@file`，CLI 会先校验为逻辑表达式，非逻辑表达式会被拒绝。
+- `data query-dynamic` 用于动态投影查询：`--select-expr <json|@file>` 必填，传入完整 `QueryExpr` JSON；省略 `--result-type` 时调用 `SearchAsDict` 返回按列名/别名索引的字典行，指定 `--result-type <type>` 时调用 `SearchAs<TResult>` 返回类型投影结果。
 - `--id` 优先按 JSON 字面量解析：`123` → 数字、`true` → 布尔、`[1,"a"]` → 复合主键数组；解析失败按普通字符串处理，因此字符串主键可直接写 `--id abc`。
 - `take` 受服务端 `MaxRows`（默认 200）限制。
 - `--table-args a,b` 用于分表实体；`tableArgs` 透传到支持分表的 Common 接口。
@@ -231,7 +246,7 @@ liteorm-cli data get --entity User --id 1
 写操作有双重门控：
 
 1. CLI 命令必须带 `--allow-write`；
-2. 服务端必须配置 `EnableWriteOperations = true`。
+2. 服务端必须通过 `ToolFilter` 允许对应写工具（如 `ToolFilter = name => true` 或按工具名放行）。
 
 ```bash
 liteorm-cli data insert --entity User --data '{"name":"alice","age":18}' --allow-write
@@ -259,7 +274,7 @@ liteorm-cli mcp serve --remote http://localhost:5000
 liteorm-cli mcp serve --remote http://localhost:5000 --api-key "alice-key"
 liteorm-cli mcp serve --remote http://localhost:5000 --api-key "alice-key" --api-key-login
 liteorm-cli mcp serve --remote http://localhost:5000 --username alice --password demo-password
-# 开启写工具（服务端仍需 EnableWriteOperations=true）：
+# 开启写工具（服务端仍需通过 ToolFilter 允许写工具）：
 liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "alice-key"
 ```
 
@@ -277,7 +292,7 @@ liteorm-cli mcp serve --remote http://localhost:5000 --allow-write --api-key "al
 ```
 
 - stdout 仅输出 MCP JSON-RPC；启动信息与日志写入 stderr。
-- 不带 `--allow-write` 时仅暴露 8 个只读工具；带 `--allow-write` 时暴露全部 12 个工具，实际写入仍受服务端 `EnableWriteOperations` 约束。
+- 不带 `--allow-write` 时仅暴露 12 个只读工具；带 `--allow-write` 时暴露全部 17 个工具（含数据写工具与 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 同样约束读工具，被拒绝时错误消息包含工具名与 `tool_disabled`）。
 - 协议层由 SDK 的 `StdioServerTransport` 提供，服务名为 `liteorm-cli-mcp`。
 - 更多 MCP 工具/资源配置见 [MCP 服务文档](./mcp.md)。
 
@@ -309,7 +324,9 @@ liteorm-cli data get --entity User --id 1
 |-|-|
 | 退出码 `2` | 用法错误：检查 `--remote` / `LITEORM_REMOTE`、必填参数、写命令是否带 `--allow-write` |
 | 退出码 `1` 且提示实体不存在 | 先执行 `entity list` 确认实体短名，再 `entity describe` |
-| 写操作被拒绝 | 确认服务端 `EnableWriteOperations = true`，且 CLI 带 `--allow-write` |
+| 写操作被拒绝 | 确认服务端 `ToolFilter` 已放行对应写工具（默认 `null` 只读：读工具放行，写工具与 `liteorm_service_invoke` 拒绝），且 CLI 带 `--allow-write`；自定义 `ToolFilter` 也约束读工具 |
+| 工具被拒绝（`tool_disabled`） | 服务端自定义 `ToolFilter` 未放行该工具名；以错误消息中的 `liteorm_*` 工具名为准调整服务端 `ToolFilter`；`ToolFilter` 仅静态按工具名筛选，不提供按请求授权 |
+| 结果过大（`output_too_large`） | 查询/读取结果超过服务端 `MaxOutputCharacters`（覆盖所有数据工具与资源读取）；减少行数/投影列或按策略调整服务端上限 |
 | 连接失败 / HTTP 401 | 检查服务端地址、`api/remote/invoke` 或 `--invoke-path`；检查 `--api-key`/`LITEORM_API_KEY`、`--username/--password`、`--header` 或请求头/登录路径是否与服务端一致 |
 | 登录失败（退出码 1） | 用户名/密码或 API Key 错误，或服务端未配置对应校验委托 | 核对凭据；确认服务端已配置 `ValidateCredentials` / `ValidateApiKey` 并在端点前调用 `UseRemoteAuthentication()` |
 | HTTP 403 | 凭据有效但用户缺少访问角色，检查服务端凭据绑定用户的角色或授权策略 |
@@ -319,7 +336,7 @@ liteorm-cli data get --entity User --id 1
 
 ### 8.1 项目与依赖边界
 
-`LiteOrm.Cli`（控制台程序，程序集 `liteorm-cli`，单一目标框架 `net10.0`，`IsAotCompatible=true`、`PublishAot=true`、`TrimMode=full`、`JsonSerializerIsReflectionEnabledByDefault=false`；项目仅引用 `LiteOrm.Mcp`，不引用 `LiteOrm.Remote`、DI 或服务端宿主包）：
+`LiteOrm.Cli`（控制台程序，程序集 `liteorm-cli`，多目标框架 `net10.0` / `net11.0`，`IsAotCompatible=true`、`PublishAot=true`、`TrimMode=full`、`JsonSerializerIsReflectionEnabledByDefault=false`；项目仅引用 `LiteOrm.Mcp`，不引用 `LiteOrm.Remote`、DI 或服务端宿主包）：
 
 | 文件 | 职责 |
 |-|-|
@@ -338,7 +355,7 @@ liteorm-cli data get --entity User --id 1
 - 协议层由 `LiteOrm.Mcp` 传递的 `ModelContextProtocol.Core` 提供：CLI 通过 `LiteOrmMcpServerBuilder.Apply` 装配 `McpServerOptions`，并使用 SDK 的 `StdioServerTransport` 与 `McpServer.Create(...)` 运行 stdio 服务，不引用 `LiteOrm.Remote.Server` 宿主包。
 - 远程调用与输出均使用源生成 `LiteOrmMcpJsonContext`（`JsonSerializerIsReflectionEnabledByDefault=false`），在 NativeAOT 下无反射序列化依赖。
 - 启动信息写 stderr，stdout 只输出 MCP JSON-RPC 响应。
-- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 12 个工具，实际写操作仍受服务端 `EnableWriteOperations` 约束。
+- 工具清单由本地 `LiteOrmMcpOptions` 决定：不带 `--allow-write` 时仅暴露只读工具；带 `--allow-write` 时暴露全部 17 个工具（含 `liteorm_service_invoke`），实际调用仍受服务端 `ToolFilter` 约束（自定义 `ToolFilter` 也同样约束读工具）。
 
 ### 8.4 测试与验证
 

@@ -1034,20 +1034,13 @@
                 whereSource = wrap;
             }
 
-            let exprTree;
-            if (sorts.length === 0) {
-                exprTree = whereSource === null ? undefined : { "$where": null, Where: whereSource };
-            } else {
-                const whereWrap = whereSource === null ? null : { "$where": null, Where: whereSource };
-                exprTree = {
-                    "$orderby": whereWrap,
-                    OrderBys: sorts.map(function (s) { return { Field: { "#": s.field }, Asc: !s.desc }; })
-                };
+            const payload = { "$query": null, skip: skip, take: take };
+            if (whereSource !== null) {
+                payload.where = whereSource;
             }
-
-            const payload = exprTree === undefined
-                ? { "$section": null, Skip: skip, Take: take }
-                : { "$section": exprTree, Skip: skip, Take: take };
+            if (sorts.length > 0) {
+                payload.orderBys = sorts.map(function (s) { return { field: { "#": s.field }, asc: !s.desc }; });
+            }
             return { payload: payload, skip: skip, take: take };
         }
 

@@ -64,7 +64,7 @@ public class DemoOrderService(IServiceProvider serviceProvider, IMemoryCache _me
         return deleted;
     }
 
-    private static OrderByExpr ApplyNativeOrderBy(IOrderByAnchor query, IReadOnlyList<OrderByItemExpr>? orderByItems)
+    private static QueryExpr ApplyNativeOrderBy(QueryExpr query, IReadOnlyList<OrderByItemExpr>? orderByItems)
     {
         return orderByItems is { Count: > 0 }
             ? query.OrderBy(orderByItems.Select(item => (OrderByItemExpr)item.Clone()).ToArray())
@@ -87,21 +87,16 @@ public class DemoOrderService(IServiceProvider serviceProvider, IMemoryCache _me
             case LogicExpr logicExpr:
                 parts.Filter = logicExpr;
                 return;
-            case WhereExpr whereExpr:
-                ParseNativeExprInternal(whereExpr.Source, parts);
-                parts.Filter = whereExpr.Where ?? parts.Filter;
-                return;
-            case OrderByExpr orderByExpr:
-                ParseNativeExprInternal(orderByExpr.Source, parts);
-                if (orderByExpr.OrderBys?.Count > 0)
+            case QueryExpr queryExpr:
+                ParseNativeExprInternal(queryExpr.Source, parts);
+                if (queryExpr.Where is not null)
+                    parts.Filter = queryExpr.Where;
+                if (queryExpr.OrderBys?.Count > 0)
                 {
-                    parts.OrderBys = orderByExpr.OrderBys.Select(item => (OrderByItemExpr)item.Clone()).ToList();
+                    parts.OrderBys = queryExpr.OrderBys.Select(item => (OrderByItemExpr)item.Clone()).ToList();
                 }
-                return;
-            case SectionExpr sectionExpr:
-                ParseNativeExprInternal(sectionExpr.Source, parts);
-                parts.Skip = Math.Max(0, sectionExpr.Skip);
-                parts.Take = NormalizeTake(sectionExpr.Take);
+                parts.Skip = Math.Max(0, queryExpr.Skip);
+                parts.Take = NormalizeTake(queryExpr.Take);
                 return;
             case SqlSegment sqlSegment when sqlSegment.Source is not null:
                 ParseNativeExprInternal(sqlSegment.Source, parts);
@@ -109,7 +104,7 @@ public class DemoOrderService(IServiceProvider serviceProvider, IMemoryCache _me
             case SqlSegment:
                 return;
             default:
-                throw new ArgumentException("Expr 查询只支持原生 LogicExpr、WhereExpr、OrderByExpr 或 SectionExpr。", nameof(expr));
+                throw new ArgumentException("Expr 查询只支持原生 LogicExpr 或 QueryExpr。", nameof(expr));
         }
     }
 

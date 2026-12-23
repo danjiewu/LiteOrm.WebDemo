@@ -75,7 +75,7 @@ var count = new QuerySource<Order>(dao).Where(o => o.Status == 1).Count();
 
 Both `Expr.Query` and `Expr.From<T>()...GetQueryExpr()` are supported: the former fits shapes the lambda resolver must own, such as Join and root-level aggregates; the latter fits query composition across layers.
 
-Without a selector, `Count()` renders `COUNT(1)`; with one, the whole selector expression becomes the aggregate argument, so arithmetic such as `x => x.Amount * x.Rate` works too. Both `Average` and `Avg` map to `AVG`. The resulting `SelectExpr` carries no column alias, so a scalar subquery does not emit a redundant `AS`.
+Without a selector, `Count()` renders `COUNT(1)`; with one, the whole selector expression becomes the aggregate argument, so arithmetic such as `x => x.Amount * x.Rate` works too. Both `Average` and `Avg` map to `AVG`. The resulting `QueryExpr` carries no column alias, so a scalar subquery does not emit a redundant `AS`.
 
 ### 1.4 Type conversion and conditional values
 
@@ -279,13 +279,9 @@ The exit point is `ExprSqlConverter`: `Expr.ToSql(SqlBuildContext, bool isRoot =
 - `TableExpr`: table
 - `CommonTableExpr`: CTE
 - `TableJoinExpr`: JOIN
-- `FromExpr`: FROM
-- `SelectExpr`: SELECT
-- `WhereExpr`: WHERE
-- `GroupByExpr`: GROUP BY
-- `HavingExpr`: HAVING
-- `OrderByExpr`: ORDER BY
-- `SectionExpr`: paging
+- `QueryExpr`: a single SELECT query block holding `Source`, `Joins`, `Where`, `GroupBys`, `Having`, `Selects`, `OrderBys`, `Skip`/`Take`, `SetBranches`, `SetOperator`, and `Alias`
+- `SelectItemExpr`: SELECT projection item
+- `OrderByItemExpr`: ORDER BY item
 
 ### 5.4 Statement expressions directly under Expr
 
@@ -297,7 +293,7 @@ In day-to-day query code, the most common ones are usually:
 - `PropertyExpr` / `ValueExpr`
 - `LogicBinaryExpr` / `AndExpr` / `OrExpr`
 - `ForeignExpr`
-- `SelectExpr` / `WhereExpr` / `OrderByExpr`
+- `QueryExpr` / `SelectItemExpr` / `TableExpr`
 
 ## 6. Expr static method quick reference
 
@@ -559,20 +555,22 @@ Supports static form `Regex.IsMatch(...)`, instance form `new Regex(pattern).IsM
 | `.Section(skip, take)` | paging |
 | `.Set(assignments)` | UPDATE SET |
 
-> Repeating a clause keeps editing the same expression instead of nesting a new one:
-> - `.Where(a).Where(b)` → the same `WhereExpr`, conditions combined with AND
-> - `.GroupBy(a).GroupBy(b)` → the same `GroupByExpr`, group fields appended
-> - `.Having(a).Having(b)` → the same `HavingExpr`, conditions combined with AND
-> - `.OrderBy(a).OrderBy(b)` → the same `OrderByExpr`, ordering items appended
-> - `.Section(0, 10).Section(5, 20)` → the same `SectionExpr`, `Skip` / `Take` updated in place
+> Before projection, repeating a clause keeps editing the same `QueryExpr`:
+> - `.Where(a).Where(b)` → the same `QueryExpr`, conditions combined with AND in its `Where` property
+> - `.GroupBy(a).GroupBy(b)` → the same `QueryExpr`, group fields appended
+> - `.Having(a).Having(b)` → the same `QueryExpr`, conditions combined with AND
+> - `.OrderBy(a).OrderBy(b)` → the same `QueryExpr`, ordering items appended
+> - `.Section(0, 10).Section(5, 20)` → the same `QueryExpr`, `Skip` / `Take` updated in place
 >
-> `.Select(...)` is the exception: it marks a projection boundary, so repeating it creates a subquery; use `.SelectMore(...)` to append select items.
+> A non-empty `Selects` means the query is projected. `Where`, `GroupBy`, `Having`, `Select`, `Join`, and `OrderBy` after projection create a new outer `QueryExpr` and place the current block in its `Source`; `Skip` / `Take` still update the current block. Call `Clone()` explicitly when branching a reusable base query because fluent calls mutate in place.
+>
+> `.Select(...)` marks a projection boundary; repeating it creates a subquery. Use `.SelectMore(...)` to append select items.
 
 ## 9. Equals and composition semantics
 
 ### 9.1 Names and aliases are case-insensitive
 
-Expression objects such as `PropertyExpr`, `TableExpr`, `ForeignExpr`, `FunctionExpr`, `SelectExpr`, `SelectItemExpr`, `CommonTableExpr`, and `GenericSqlExpr` treat **names and aliases as case-insensitive** in `Equals` / `GetHashCode`.
+Expression objects such as `PropertyExpr`, `TableExpr`, `ForeignExpr`, `FunctionExpr`, `QueryExpr`, `SelectItemExpr`, `CommonTableExpr`, and `GenericSqlExpr` treat **names and aliases as case-insensitive** in `Equals` / `GetHashCode`.
 
 For example:
 
@@ -642,17 +640,16 @@ if (result.HasCycle)
 
 ```csharp
 // Scenario 1: Direct self-reference (Source points to itself)
-var where = new WhereExpr();
-where.Source = where;                 // self-reference
-where.Where = Expr.Prop("Age") > 18;
-// CycleDetector.HasCycle(where) → true
+var select = new QueryExpr();
+select.Source = select;               // self-reference
+// CycleDetector.HasCycle(select) → true
 
 // Scenario 2: Indirect loop (A → B → A)
-var whereA = new WhereExpr();
-var whereB = new WhereExpr();
-whereA.Source = whereB;
-whereB.Source = whereA;
-// CycleDetector.HasCycle(whereA) → true
+var selectA = new QueryExpr();
+var selectB = new QueryExpr();
+selectA.Source = selectB;
+selectB.Source = selectA;
+// CycleDetector.HasCycle(selectA) → true
 
 // Scenario 3: Normal chain structure (no cycle)
 var query = Expr.From(typeof(User))

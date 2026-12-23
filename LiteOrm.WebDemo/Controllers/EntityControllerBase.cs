@@ -77,18 +77,17 @@ public abstract class EntityControllerBase<T, TView> : ControllerBase
 
         var skip = (page - 1) * rows;
 
-        ISourceAnchor queryExpr = Expr.From(typeof(TView));
+        QueryExpr queryExpr = new QueryExpr(typeof(TView));
         if (filter != null)
             queryExpr = queryExpr.Where(filter);
 
-        ISectionAnchor sectionSource = queryExpr;
         if (!string.IsNullOrEmpty(sort))
         {
             var orderByItem = desc ? Expr.Prop(sort).Desc() : Expr.Prop(sort).Asc();
-            sectionSource = ((IOrderByAnchor)queryExpr).OrderBy(orderByItem);
+            queryExpr = queryExpr.OrderBy(orderByItem);
         }
 
-        var sectionExpr = sectionSource.Section(skip, rows);
+        var sectionExpr = queryExpr.Section(skip, rows);
 
         var total = await ViewService.CountAsync(filter);
         var items = await ViewService.SearchAsync(sectionExpr);
@@ -137,13 +136,13 @@ public abstract class EntityControllerBase<T, TView> : ControllerBase
 
         int skip = 0, take = 20;
 
-        if (expr is SectionExpr section)
+        if (expr is QueryExpr query)
         {
-            skip = Math.Max(0, section.Skip);
-            take = section.Take;
+            skip = Math.Max(0, query.Skip);
+            take = query.Take;
             if (take < 1) take = 20;
             if (take > MaxPageSize) take = MaxPageSize;
-            expr = RebuildSection(section, skip, take);
+            expr = RebuildSection(query, skip, take);
         }
         else if (expr is LogicExpr logicExpr)
         {
@@ -163,21 +162,16 @@ public abstract class EntityControllerBase<T, TView> : ControllerBase
         return Ok(new { skip, take, total, items });
     }
 
-    private static SectionExpr RebuildSection(SectionExpr section, int skip, int take)
+    private static QueryExpr RebuildSection(QueryExpr query, int skip, int take)
     {
-        var source = section.Source;
-        var rebuilt = (source as ISectionAnchor)?.Section(skip, take)
-            ?? Expr.From(typeof(TView)).Section(skip, take);
-        return (rebuilt as SectionExpr)!;
+        return ((QueryExpr)query.Clone()).Section(skip, take);
     }
 
     private static Expr? ExtractFilter(Expr? expr)
     {
         return expr switch
         {
-            SectionExpr s => ExtractFilter(s.Source),
-            OrderByExpr o => ExtractFilter(o.Source),
-            WhereExpr w => w.Where,
+            QueryExpr query => query.Where ?? ExtractFilter(query.Source),
             LogicExpr l => l,
             _ => null
         };

@@ -41,7 +41,7 @@ When one side of `&&` / `||` is a compile-time boolean constant (literal, captur
 
 ### 1.2 Supported string and method handlers
 
-At startup, `LiteOrmLambdaHandlerInitializer` registers a batch of Lambda method handlers. The strings it currently supports (see `LiteOrm.Common/Initilizer/LiteOrmLambdaHandlerInitializer.cs`):
+At startup, `LiteOrmLambdaHandlerInitializer` registers a batch of Lambda method handlers. The strings it currently supports (see `LiteOrm.Common/Initializer/LiteOrmLambdaHandlerInitializer.cs`):
 
 | Method | SQL semantic | Example |
 |--------|--------------|---------|
@@ -375,7 +375,7 @@ var list2 = await userService.SearchAsAsync(
 );
 ```
 
-> `SearchAs` converts either the Lambda or the `IQueryable<T>` query into a `SelectExpr` before execution (equivalent to the `SelectExpr` usage in [Query Overview](./query-overview.en.md#3-search-vs-searchas)). Result mapping is handled by `DataReaderConverter`: unregistered plain classes / anonymous types match by "member name ↔ column alias", while registered entity types match positionally — prefer DTO / anonymous-type projections. For sharded tables, pass the shard name via the `tableArgs` parameter.
+> `SearchAs` converts either the Lambda or the `IQueryable<T>` query into a `QueryExpr` before execution (equivalent to the `QueryExpr` usage in [Query Overview](./query-overview.en.md#3-search-vs-searchas)). Result mapping is handled by `DataReaderConverter`: unregistered plain classes / anonymous types match by "member name ↔ column alias", while registered entity types match positionally — prefer DTO / anonymous-type projections. For sharded tables, pass the shard name via the `tableArgs` parameter.
 
 ## 7. JsonNode Queries
 

@@ -66,7 +66,7 @@ LiteOrm 采用模块化设计，核心功能由 `LiteOrm.Common` 与 `LiteOrm`�
 │   ├── DAO/                 # 数据访问对象
 │   ├── DAOContext/          # 数据访问上下文
 │   ├── DbAccess/            # 数据库访问
-│   ├── Initilizer/          # 初始化器
+│   ├── Initializer/         # 初始化器
 │   ├── Service/             # 服务层
 │   └── SqlBuilder/          # SQL构建器
 ├── LiteOrm.DependencyInjection/       # 宿主集成包（Autofac + AOP）
@@ -245,7 +245,7 @@ Service层封装了业务逻辑，提供了更高级的操作接口。它基于D
 - **Expr**：表达式基类
 - **LogicExpr**：逻辑表达式
 - **ValueExpr**：值表达式
-- **SelectExpr**：选择表达式
+- **QueryExpr**：选择表达式
 - **UpdateExpr**：更新表达式
 - **DeleteExpr**：删除表达式
 
@@ -421,7 +421,7 @@ SQL构建器基类，提供SQL生成功能。
 - `ToSqlParam()`：转换为SQL参数
 - `ToDbValue()`：将值转换为数据库可接受的值（写入统一入口，无列上下文时使用）
 - `FromDbValue()`：从数据库值转换为 .NET 值（读取统一入口，无列上下文时使用）
-- `BuildSelectSql()`：构建SELECT语句
+- `BuildQuerySql()`：构建SELECT语句
 - `BuildFunctionSql()`：构建函数SQL语句
 
 > **说明**：有列上下文的场景优先使用列级扩展（`ColumnDefinitionExtensions`），写入方向 `GetToDbValue(target)`（从实体取值）/ `ToDbValue(value)`（裸值），读取方向 `SetFromDbValue(target, dbValue)`（写入实体）/ `FromDbValue(dbValue)`（裸值）。列级转换器（`SqlColumn.DbValueConverter`）优先于注册转换器。

@@ -2,12 +2,10 @@ using System.Security.Claims;
 using System.Security.Principal;
 using LiteOrm.Service;
 
-namespace LiteOrm.Demo.Infrastructure;
+namespace LiteOrm.Demo;
 
 /// <summary>
-/// LiteOrm 8.2.8 的 [ServicePermission] 校验默认 fail-closed。
-/// 演示站点中：携带有效 MCP API Key 的请求使用真实 HttpContext.User；
-/// 公开的演示页面 API 与启动种子数据则使用内置演示主体，方便本地直接体验写入与事务。
+/// 当前用户上下文：携带有效 API Key 的请求使用真实身份，其余（如种子数据初始化）使用内置演示主体。
 /// </summary>
 public sealed class DemoUserContext(IHttpContextAccessor accessor) : IUserContext
 {

@@ -62,7 +62,8 @@ if (mcpEnabled)
     builder.Services.AddLiteOrmMcpGateway(options =>
     {
         options.ServerName = mcpSection.GetValue("ServerName", "liteorm-webdemo") ?? "liteorm-webdemo";
-        options.EnableWriteOperations = mcpSection.GetValue("EnableWriteOperations", false);
+        if (mcpSection.GetValue("EnableWriteOperations", false))
+            options.ToolFilter = _ => true;
         options.MaxRows = mcpSection.GetValue("MaxRows", 200);
         options.Assemblies = new[] { System.Reflection.Assembly.GetExecutingAssembly() };
     });

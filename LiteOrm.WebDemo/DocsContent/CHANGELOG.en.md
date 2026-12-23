@@ -1,5 +1,43 @@
 # Changelog
 
+## v8.3.0 (2026-12-23)
+
+### Breaking Changes
+
+- **Flattened query expressions** (`LiteOrm.Common`): added `QueryExpr : SourceExpr` as the single query block and removed `WhereExpr`, `SelectExpr`, `FromExpr`, `GroupByExpr`, `HavingExpr`, `OrderByExpr`, `SectionExpr`, and all anchor interfaces; `Where` is unified as `QueryExpr.Where`, and `ExprType` removes `Where`, `From`, `GroupBy`, `Having`, `OrderBy`, `Section`, `Select` and adds `Query`; `Source`, `Joins`, `Where`, `GroupBys`, `Having`, `Selects`, `OrderBys`, `Skip`, `Take`, `SetBranches`, `SetOperator`, and `Alias` are now properties of `QueryExpr`.
+- **Set operation naming** (`LiteOrm.Common`): `SelectSetType` is renamed to `SetOperator`, `NextSelects` to `SetBranches`, and `SetType` to `SetOperator`; set branches still live on the query block as before.
+- **SQL builder interface** (`LiteOrm.Common`): `ISqlBuilder.BuildSelectSql` is renamed to `BuildQuerySql`, and `ToSelectSetTypeSql` to `ToSetOperatorSql`.
+- **Flattened Expr JSON** (`LiteOrm.Common`): queries serialize as a single `$query` object with `joins`, `where`, `groupBys`, `having`, `orderBys`, `skip`, `take`, `selects`, `setBranches`, `setOperator`, and `alias`; the layered `$where`, `$from`, `$group`, `$having`, `$orderBy`, `$section`, `$select` markers and `nextSelects`, `setType` are removed, and the condition is written to the query object's `where`.
+- **DAO and service signatures** (`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Mcp`): `SelectExpr` parameters become `QueryExpr`, and `DAOBase.ToSelectExpr` is renamed to `ToQueryExpr`; the `LiteOrm.Mcp` dynamic query contract, remote proxies, and CLI are updated accordingly.
+- **Projection boundary and mutable building**: `QueryExpr` fluent methods mutate the current block in place; `Where`, `GroupBy`, `Having`, `Select`, `Join`, and `OrderBy` after a non-empty `Selects` create a new outer `QueryExpr`, while `Skip` and `Take` still update the current block; call `Clone()` explicitly when reusing a base query.
+
+### Improvements
+
+- **Expr JSON property names now default to camelCase** (`LiteOrm.Common`): deserialization ignores case for property names and markers.
+- **No auto table alias for unmatched columns** (`LiteOrm.Common`): `PropertyExpr` and computed column placeholders are emitted as written when no column matches; explicit table aliases are still preserved.
+- **Online skills for MCP** (`LiteOrm.Mcp`): added `liteorm_list_skills` / `liteorm_get_skill` tools and `liteorm://skills`, `liteorm://skills/{name}` resources, a built-in basic skill `liteorm-basic` (covering read-only queries and set operations), and extensibility via `LiteOrmMcpOptions.AddSkill`.
+- **Set operations in Expr JSON** (`LiteOrm.Common`): `QueryExpr.SetBranches` and branch `SetOperator` now round-trip in compact JSON; MCP dynamic queries support set operations and apply paging to the combined result.
+
+***
+
+## v8.2.8 (2026-12-20)
+
+### Breaking Changes
+
+- **MCP write gating and gateway filtering**: removed `EnableWriteOperations` in favor of `ToolFilter` (read-only by default), now guarding all gateway methods; rejected calls throw `McpToolException` (`tool_disabled`).
+- **MCP catalog-only name resolution**: entities, services, and generic method type arguments resolve only within the catalog by default and no longer fall back to global `TypeResolverHelper`; added `LiteOrmMcpOptions.UseGlobalType` (default `false`).
+- **Remote default authorization and error responses**: `RemoteServiceDispatcher` now enforces `[ServicePermission]` (fail-closed); `AddRemoteServer` registers a default `HttpUserContext` backed by `HttpContext.User` without overriding a host-provided `IUserContext`; `RemoteServerOptions.IncludeErrorStackTrace` defaults to `false`.
+- **Remote type resolution and option validation**: auto-registered names are written to a per-host `TypeRegistry` (use `TypeResolverHelper.Register` explicitly for global registration); the `System.` generic-argument fallback is limited to the basic type whitelist; added `ServiceFilter` / `MethodFilter` / `UseGlobalType`; all four Options types now expose `Validate()` and reject invalid configuration at registration/resolution time.
+
+### New Features and Improvements
+
+- **MCP**: custom/override tools and resources plus `liteorm://expr-format`; entity metadata adds `indexes[]` and relation queries; async data-service interfaces, structured errors, audit logs, `orderBy` / `skipped` validation, and output limits (`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters`); independent DI scope per tool invocation.
+- **Architecture unification**: added shared `ServiceAuthorization` and the service invocation kernel (method resolution, argument binding, result unwrapping, out-argument write-back, type-name parsing); added the AOT-safe `RemoteEnvelope`; `RemoteInvocationRequestConverter` supports constructor injection (the static `TypeNameResolver` is kept as an `[Obsolete]` forwarding shim).
+- **Internal cleanup**: split `LambdaExprConverter` / `ExprJsonConverter` / `ExprSqlConverter` and `ObjectDAO` / `EntityService` into partial files and extracted `ExprMetadata`; added `ExprCoverageTests` and batch consistency tests; renamed `Initilizer` → `Initializer` and `InitialRegister` → `Initialize` (keeping an `[Obsolete]` forwarder).
+- **Built-in service descriptions**: completed descriptions and nullable annotations for entity query/mutation service interfaces and methods.
+
+***
+
 ## v8.2.7 (2026-12-17)
 
 ### Breaking Changes
@@ -9,8 +47,9 @@
 ### New Features
 
 - **MCP service** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): supports stdio and Streamable HTTP, with metadata, Expr validation, data access tools, `liteorm://` resources, and entity/service/method filtering.
+- **MCP metadata descriptions** (`LiteOrm.Mcp` / `LiteOrm.Remote.Server`): added `Description` fields to entity, column, join, service interface, service method, and parameter metadata, read from `[Description]`.
 - **Unified authentication** (`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`): supports username/password and API Key (direct header or sign-in for a Bearer ticket).
-- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net11.0`).
+- **CLI tool** (`LiteOrm.Cli`): adds `liteorm-cli` with `entity` / `service` / `expr` / `data` / `mcp serve` commands and NativeAOT publishing (`net10.0` / `net11.0`).
 - **Composite indexes** (`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`): added `[TableIndex]` attribute and `IndexDefinition` / `IndexInfo` metadata with source generation and AOT support; composite/unique indexes are created during table creation and schema synchronization.
 
 ### Improvements

@@ -67,7 +67,7 @@ var users2 = await userService.SearchAsAsync(
 // 3. Use Expr when conditions are built dynamically
 var users3 = await userService.SearchAsync(Prop("Age") >= 18);
 
-// 4. Use SelectExpr when you need Expr-only projection features such as If(...).As("Level")
+// 4. Use QueryExpr when you need Expr-only projection features such as If(...).As("Level")
 var users4 = await userService.SearchAsAsync<UserSummary>(
     From(typeof(UserView))
         .Where(Prop("Age") >= 18)
@@ -79,7 +79,7 @@ var users4 = await userService.SearchAsAsync<UserSummary>(
 );
 ```
 
-- Service query entry points favor Lambda, with `Expr` as a supplement: write fixed conditions and projections as Lambda / `IQueryable<T>`; use `Expr` / `SelectExpr` only when conditions must be accumulated dynamically or when you need Expr-only features (such as `If(...).As(...)` column aliases). Suitable for scenarios that need clear business semantics, transactions, AOP, or service encapsulation.
+- Service query entry points favor Lambda, with `Expr` as a supplement: write fixed conditions and projections as Lambda / `IQueryable<T>`; use `Expr` / `QueryExpr` only when conditions must be accumulated dynamically or when you need Expr-only features (such as `If(...).As(...)` column aliases). Suitable for scenarios that need clear business semantics, transactions, AOP, or service encapsulation.
 - `From<T>()` returns `QuerySource<T>` for IQueryable / Lambda chains; when you need an Expr chain such as `Where(Prop(...))` or `Select(...)`, use `From(typeof(T))`, which returns `TableExpr`. Do not mix the two forms.
 - To compose a query across layers, start with `Expr.From<T>()` (returns `QuerySource<T>`), then call `GetQueryExpr()` at the end to turn it into an `Expr`, or pass it straight to the `IQueryable<T>` overloads of `Search` / `SearchAs`. `Expr.Query` and the IQueryable Lambda form remain available.
 - The Service **does not** provide `ExprString` query overloads; if the requirement has become "handwrite SQL", switch to the DAO.
@@ -169,7 +169,7 @@ Both `Search` and `SearchAs` are query entry points, but with different responsi
 | Aspect | `Search` / `SearchAsync` | `SearchAs<TResult>` / `SearchAsAsync<TResult>` |
 |--------|--------------------------|------------------------------------------------|
 | Return type | Entity type `T` (or view `TView`) | **Any** `TResult`: entity, anonymous type, scalar, custom projection class |
-| Construction | `Expr` / Lambda / `IQueryable<T>` / `ExprString` (DAO only) | `SelectExpr` (Service+DAO) / Lambda projection / `IQueryable<T>` / `ExprString` (DAO only) |
+| Construction | `Expr` / Lambda / `IQueryable<T>` / `ExprString` (DAO only) | `QueryExpr` (Service+DAO) / Lambda projection / `IQueryable<T>` / `ExprString` (DAO only) |
 | Field mapping | Positional mapping by `SelectColumns` registered in `TableInfoProvider` | See notes below |
 | Typical scenario | "query rows of this table" | "cross-table projection, aggregation, computed columns, type switching" |
 
@@ -187,7 +187,7 @@ var anonSummaries = await viewService.SearchAsAsync(
           .Select(u => new { u.UserName, u.Age })
 );
 
-// SearchAs: use SelectExpr only when you need Expr-only features (e.g. If(...).As("Level") for exact column aliases)
+// SearchAs: use QueryExpr only when you need Expr-only features (e.g. If(...).As("Level") for exact column aliases)
 var summaries2 = await viewService.SearchAsAsync<UserSummary>(
     From(typeof(UserView))
         .Where(Prop("Age") >= 18)
@@ -199,7 +199,7 @@ var summaries2 = await viewService.SearchAsAsync<UserSummary>(
 );
 ```
 
-- To project to a named type, prefer the Lambda `new T { ... }` form as well (requires a public parameterless constructor on `T`); use `SelectExpr` only when `T` has only parameterized constructors or when you need exact control over column aliases (e.g. `If(...).As("Level")`).
+- To project to a named type, prefer the Lambda `new T { ... }` form as well (requires a public parameterless constructor on `T`); use `QueryExpr` only when `T` has only parameterized constructors or when you need exact control over column aliases (e.g. `If(...).As("Level")`).
 
 ### 3.2 Caveats when using `SearchAs`
 
@@ -273,11 +273,34 @@ If `TResult` is an entity type registered in `TableInfoProvider` (e.g. using `Se
 
 | Overload | Service | DAO |
 |----------|---------|-----|
-| `SearchAs<TResult>(SelectExpr)` | ✅ returns `List<TResult>` | ✅ returns `EnumerableResult<TResult>` |
+| `SearchAs<TResult>(QueryExpr)` | ✅ returns `List<TResult>` | ✅ returns `EnumerableResult<TResult>` |
 | `SearchAs<TResult>(Expression<Func<IQueryable<T>, IQueryable<TResult>>>)` | ✅ returns `List<TResult>` (Lambda projection extension) | ✅ Lambda projection |
 | `SearchAs<TResult>(ref ExprString sqlBody)` | ❌ | ✅ raw SQL projection |
 
 Switch to the DAO only for raw SQL projection (`ExprString`); Lambda projection is now supported directly on the Service (see [Lambda Guide](./lambda-guide.en.md#6-projection-queries-searchas-searchoneas)).
+
+#### 3.2.7 Dynamic dictionary projection: `SearchAsDict` / `SearchOneAsDict`
+
+For dynamic column projections, use `SearchAsDict` / `SearchAsDictAsync` to project each row as `Dictionary<string, object?>`; `SearchOneAsDict` / `SearchOneAsDictAsync` returns the first matching row as a dictionary, or `null` when no row matches:
+
+```csharp
+var rows = await viewService.SearchAsDictAsync(
+    From(typeof(UserView)).Where(Prop("Age") >= 18).Select(
+        Prop("UserName").As("Name"),
+        Prop("Age").As("Age")
+    )
+);
+
+foreach (var row in rows)
+{
+    var name = row["Name"]; // Access by column name/alias; keys are case-insensitive
+    var age = row["Age"];
+}
+```
+
+- Dictionary keys are result column names (`QueryExpr` aliases take precedence), using `StringComparer.OrdinalIgnoreCase`; duplicate column names are overwritten by later columns.
+- Values are fixed to `object?` and read directly from the raw database column value; `DBNull` becomes `null` and the key is always present.
+- The DAO provides `SearchAsDict(QueryExpr)` and `SearchAsDict(ref ExprString)`; use `FirstOrDefault()` / `FirstOrDefaultAsync()` for a single row.
 
 ## 4. What happens during one query
 
@@ -293,7 +316,7 @@ sequenceDiagram
     participant M as DataReaderConverter
 
     C->>V: Search(expr)
-    V->>V: ToSelectExpr(expr)
+    V->>V: ToQueryExpr(expr)
     V->>X: expr.ToPreparedSql(SqlBuildContext)
     X-->>V: PreparedSql(SQL, Param[])
     V->>S: GetDaoContext(source, readOnly=true)
@@ -311,7 +334,7 @@ sequenceDiagram
     M-->>C: EnumerableResult#lt;T#gt; lazily yields mapped objects
 ```
 
-1. Expression to SQL. `Search(expr)` first completes the SELECT list through `ToSelectExpr`, then produces a `PreparedSql` via `ToPreparedSql`.
+1. Expression to SQL. `Search(expr)` first completes the SELECT list through `ToQueryExpr`, then produces a `PreparedSql` via `ToPreparedSql`.
 2. Take a connection. The read-only pool is used by default; if the session is inside a transaction, the primary is forced (`SessionManager.cs:534`).
 3. Command cache. Lookup is by `(ObjectType, methodName)`. `Insert` and `BatchInsert` always use the cache, while statements carrying a constant filter and `GetObject` calls with computed-column `Expr` build a new command each time.
 4. Execute and hold the lock. `ExecuteReader` returns an `AutoLockDataReader`, and the lock is held until the results are fully read.

@@ -48,7 +48,7 @@ public sealed class SqlConversionService
 
             if (bound.Projections.Any(p => p.Kind == ProjectionKind.Wildcard && !string.IsNullOrWhiteSpace(p.WildcardAlias)))
             {
-                result.Diagnostics.Add(new CodeGenDiagnostic(CodeGenDiagnosticSeverity.Warning, "alias.* 暂不支持回生为 SelectExpr。", "请显式列出字段，或只使用 *。"));
+                result.Diagnostics.Add(new CodeGenDiagnostic(CodeGenDiagnosticSeverity.Warning, "alias.* 暂不支持回生为 QueryExpr。", "请显式列出字段，或只使用 *。"));
                 return result;
             }
 
@@ -57,7 +57,7 @@ public sealed class SqlConversionService
             var viewType = compiled.Assembly.GetType($"{options.Namespace}.{viewName}", throwOnError: true)!;
             var sqlGen = new SqlGen(viewType);
             sqlGen.SqlBuilder = options.Dialect.GetSqlBuilder();
-            if (expr is not SelectExpr) expr = new SelectExpr()
+            if (expr is not QueryExpr) expr = new QueryExpr()
             {
                 Source = expr.ToSource(viewType),
                 Selects = TableInfoProvider.Instance.GetTableView(viewType)!.SelectColumns.Select((col, i) => new SelectItemExpr(Expr.Prop(col.PropertyName), col.PropertyName)).ToList()

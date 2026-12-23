@@ -1,5 +1,43 @@
 # 变更日志 (Changelog)
 
+## v8.3.0 (2026-12-23)
+
+### 破坏性变更
+
+- **扁平化查询表达式**（`LiteOrm.Common`）：新增 `QueryExpr : SourceExpr` 作为唯一查询块，删除 `WhereExpr`、`SelectExpr`、`FromExpr`、`GroupByExpr`、`HavingExpr`、`OrderByExpr`、`SectionExpr` 及全部锚点接口，`Where` 统一为 `QueryExpr.Where`，`ExprType` 删除 `Where`、`From`、`GroupBy`、`Having`、`OrderBy`、`Section`、`Select` 并新增 `Query`；`Source`、`Joins`、`Where`、`GroupBys`、`Having`、`Selects`、`OrderBys`、`Skip`、`Take`、`SetBranches`、`SetOperator`、`Alias` 统一为 `QueryExpr` 属性。
+- **集合运算命名调整**（`LiteOrm.Common`）：`SelectSetType` 改为 `SetOperator`，`NextSelects` 改为 `SetBranches`，`SetType` 改为 `SetOperator`；集合分支仍沿用原设计挂在查询块上。
+- **SQL 构建接口调整**（`LiteOrm.Common`）：`ISqlBuilder.BuildSelectSql` 改为 `BuildQuerySql`，`ToSelectSetTypeSql` 改为 `ToSetOperatorSql`。
+- **Expr JSON 结构扁平化**（`LiteOrm.Common`）：查询序列化为单个 `$query` 对象，字段为 `joins`、`where`、`groupBys`、`having`、`orderBys`、`skip`、`take`、`selects`、`setBranches`、`setOperator`、`alias`；移除 `$where`、`$from`、`$group`、`$having`、`$orderBy`、`$section`、`$select` 分层标记及 `nextSelects`、`setType`，条件写入查询对象的 `where`。
+- **DAO 与服务签名调整**（`LiteOrm` / `LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Mcp`）：`SelectExpr` 参数改为 `QueryExpr`，`DAOBase.ToSelectExpr` 改名为 `ToQueryExpr`；`LiteOrm.Mcp` 动态查询契约、远端代理与 CLI 同步调整。
+- **投影边界与可变构建**：`QueryExpr` 链式方法原地修改当前块；`Selects` 非空后的 `Where`、`GroupBy`、`Having`、`Select`、`Join`、`OrderBy` 新建外层 `QueryExpr`，`Skip`、`Take` 仍写入当前块；复用基础查询需显式 `Clone()`。
+
+### 改进
+
+- **Expr JSON 属性名默认为 camelCase**（`LiteOrm.Common`）：反序列化忽略属性名与标记大小写。
+- **未匹配列不再自动补表别名**（`LiteOrm.Common`）：`PropertyExpr` 与计算列占位符未匹配到列时按原样输出列名，显式表别名仍保留。
+- **MCP 支持在线获取技能**（`LiteOrm.Mcp`）：新增 `liteorm_list_skills` / `liteorm_get_skill` 工具及 `liteorm://skills`、`liteorm://skills/{name}` 资源，内置基础技能 `liteorm-basic`（覆盖只读查询与集合运算），并支持通过 `LiteOrmMcpOptions.AddSkill` 扩展或覆盖。
+- **Expr JSON 支持集合运算**（`LiteOrm.Common`）：`QueryExpr` 的 `SetBranches` 与分支 `SetOperator` 支持极简 JSON 读写；MCP 动态查询支持集合运算并按整体结果分页截断。
+
+***
+
+## v8.2.8 (2026-12-20)
+
+### 破坏性变更
+
+- **MCP 写门控与网关筛选**：移除 `EnableWriteOperations`，改用 `ToolFilter`（默认只读）并守卫全部网关方法；未通过抛出 `McpToolException`（`tool_disabled`）。
+- **MCP 目录名称解析**：实体、服务与泛型方法类型参数默认仅在目录内解析，不回退全局 `TypeResolverHelper`；新增 `LiteOrmMcpOptions.UseGlobalType`（默认 `false`）。
+- **Remote 默认鉴权与错误响应**：`RemoteServiceDispatcher` 默认 fail-closed 执行 `[ServicePermission]`；`AddRemoteServer` 默认注册 `HttpUserContext`（从 `HttpContext.User` 取主体，不覆盖宿主实现）；`RemoteServerOptions.IncludeErrorStackTrace` 默认 `false`。
+- **Remote 类型解析与配置校验**：自动注册写入每宿主 `TypeRegistry`（全局注册需显式调用 `TypeResolverHelper.Register`）；`System.` 泛型参数回退限基础类型白名单；新增 `ServiceFilter` / `MethodFilter` / `UseGlobalType`；四个 Options 新增 `Validate()`，非法配置在注册/解析时抛异常。
+
+### 新特性与改进
+
+- **MCP**：支持自定义工具/资源与 `liteorm://expr-format`；实体新增 `indexes[]` 与关联查询；数据访问改用异步服务接口，补充结构化错误、审计日志、`orderBy`/`skipped` 校验与输出限制（`MaxRows` / `MaxSelectItems` / `MaxOutputCharacters`）；工具调用独立 DI 作用域。
+- **架构统一**：新增共享 `ServiceAuthorization` 与服务调用内核（方法解析/参数绑定/结果解包/参数回写/类型名解析）；新增 AOT 安全 `RemoteEnvelope`；`RemoteInvocationRequestConverter` 支持构造注入（静态 `TypeNameResolver` 保留 `[Obsolete]` 转发）。
+- **内部整理**：`LambdaExprConverter` / `ExprJsonConverter` / `ExprSqlConverter` 与 `ObjectDAO` / `EntityService` 拆分为 partial 文件，抽取 `ExprMetadata`；新增 `ExprCoverageTests` 与批处理一致性测试；目录 `Initilizer` → `Initializer`，`InitialRegister` → `Initialize`（保留 `[Obsolete]` 转发）。
+- **内置服务描述**：补全实体查询/更改服务接口及方法的描述与可空标注。
+
+***
+
 ## v8.2.7 (2026-12-17)
 
 ### 破坏性变更
@@ -9,7 +47,8 @@
 ### 新特性
 
 - **MCP 服务**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：支持 stdio 与 Streamable HTTP，提供元数据、Expr 校验、数据访问工具、`liteorm://` 资源及实体/服务/方法筛选。
-- **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net11.0`）。
+- **MCP 元数据描述**（`LiteOrm.Mcp` / `LiteOrm.Remote.Server`）：实体、列、关联表、服务接口、服务方法与参数元数据新增 `Description` 字段，读取 `[Description]` 特性。
+- **CLI 工具**（`LiteOrm.Cli`）：新增 `liteorm-cli`，支持 `entity` / `service` / `expr` / `data` / `mcp serve` 命令及 NativeAOT 发布（`net10.0` / `net11.0`）。
 - **统一鉴权**（`LiteOrm.Common` / `LiteOrm.Remote` / `LiteOrm.Remote.Server` / `LiteOrm.Cli`）：支持用户名密码与 API Key（请求头直接携带或登录换取 Bearer 票据）。
 - **联合索引**（`LiteOrm.Common` / `LiteOrm` / `LiteOrm.Generators`）：新增 `[TableIndex]` 与 `IndexDefinition` / `IndexInfo` 元数据，支持源生成与 AOT；建表及表结构同步时自动创建联合/唯一索引。
 

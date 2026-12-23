@@ -4,7 +4,7 @@ LiteOrm's `ExprJsonConverter` emits the **minimal format** by default: binary op
 
 For learning, this order works well:
 
-1. start with the core markers such as `#`, `@`, `$where`, and `$fn`
+1. start with the core markers such as `#`, `@`, `$query`, and `$fn`
 2. move to the common expression examples to see how properties, values, logic expressions, and SQL segments compose
 3. finish with the complete query example so the whole chain becomes clear
 
@@ -24,8 +24,8 @@ For learning, this order works well:
 | `\|` | Logical OR | `{"\|": [...]}` |
 | `!` | Logical NOT | `{"!": <expr>}` |
 | `$fn` / `$agg` | Regular function / aggregate function | `{"$fn": ["SUM", {"#": "Price"}]}`, `{"$agg": ["COUNT", {"#": "Id"}]}` |
-| `$where` / `$from` / `$orderby` / `$section` / `$table` / `$join` / `$group` / `$having` / `$select` etc. | SqlSegment query-structure segments (shape unchanged) | `{"$where": {"$from": {"$table": "..."}}, "Where": {...}}` |
-| Other `$`-marked special expressions | GenericSql, Unary, ValueSet, etc. (shape unchanged) | `{"$": "sql", "Key": "DeptSubTree", "Arg": {"@": 1001}}` |
+| `$query` / `$table` / `$join` / `$cte` etc. | Query and data-source segments | `{"$query": {"$table": "..."}, "where": {...}, "selects": [...]}` |
+| Other `$`-marked special expressions | GenericSql, Unary, ValueSet, etc. (shape unchanged) | `{"$": "sql", "key": "DeptSubTree", "arg": {"@": 1001}}` |
 
 > `$const` is only for dictionary constants, so keys inside a dictionary are not mistaken for expression markers. Scalars and arrays are written bare, while typed values such as `DateTime` use `$datetime` and similar type markers.
 
@@ -70,7 +70,7 @@ Value binary operations use the same `{"<op>": [Left, Right]}` shape:
 | `Multiply` | `*` |
 | `Divide` | `/` |
 | `Modulo` | `%` |
-| `Concat` | `||` |
+| `Concat` | `\|\|` |
 
 Example:
 
@@ -85,21 +85,16 @@ Example:
 | `And` | Logic AND expression group | `{"&": [...]}` |
 | `Delete` | Delete segment, represents DELETE | `$delete` |
 | `Foreign` | Foreign-key EXISTS expression | `{"$":"foreign",...}` |
-| `From` | From segment, represents a data source | `$from` |
 | `Function` | Function call expression | Regular function `{"$fn":[FunctionName,args...]}`; aggregate function `{"$agg":[FunctionName,args...]}` |
-| `GenericSql` | SQL fragment generated via delegate or registration | `{"$":"sql","Key":...,"Arg":...}` |
-| `GroupBy` | Group-by segment, represents GROUP BY | `$group` |
-| `Having` | Having segment, represents HAVING | `$having` |
+| `GenericSql` | SQL fragment generated via delegate or registration | `{"$":"sql","key":...,"arg":...}` |
 | `Lambda` | Lambda will be parsed into internal expressions | - |
 | `LogicBinary` | Logic binary expression (comparisons) | `{"==":[Left,Right]}`, `{"!=":[...]}`, `{">=":[...]}`, `{"in":[...]}`... |
 | `Not` | Logic NOT expression | `{"!": <expr>}` |
 | `Or` | Logic OR expression group | `{"\|": [...]}` |
-| `OrderBy` | Order-by segment, represents ORDER BY | `$orderby` |
-| `OrderByItem` | ORDER BY item | Inline `{"Field":...,"Asc":bool}` |
+| `OrderByItem` | ORDER BY item | Inline `{"field":...,"asc":bool}` |
 | `Property` | Property (column) reference expression | `{"#": "Name"}` |
-| `Section` | Pagination segment, represents LIMIT/OFFSET | `$section` |
-| `Select` | Select segment, represents a SELECT query | `$select` |
-| `SelectItem` | Select item, for SELECT column definition | Inline `{"Alias":...,"Value":...}` |
+| `Query` | Query block, represents a single SELECT query | `$query` |
+| `SelectItem` | Select item, for SELECT column definition | Inline `{"alias":...,"value":...}` |
 | `Table` | Table segment, represents a single table or subquery | `$table` |
 | `TableJoin` | Table join segment, represents a JOIN clause | `$join` |
 | `Unary` | Unary expression (for example DISTINCT or -a) | `{"$":"unary",...}` |
@@ -107,7 +102,6 @@ Example:
 | `Value` | Value expression | Constant scalar/array written bare; variable `{"@": value}`; dictionary constant `{"$const": {...}}`; type marker `{"$datetime":...}` |
 | `ValueBinary` | Value binary expression (arithmetic or concat) | `{"+":[Left,Right]}`, `{"-":[Left,Right]}`, `{"*":[Left,Right]}`, `{"/":[Left,Right]}`, `{"%":[Left,Right]}`, `{"\|\|":[Left,Right]}` |
 | `ValueSet` | Value-set expression (for IN or CONCAT) | `{"$":"set",...}` |
-| `Where` | Filter segment, represents WHERE | `$where` |
 
 ## 2. Common Expression Examples
 
@@ -219,9 +213,7 @@ Constant scalars are written bare (for example `{"==": [{"#": "Age"}, 18]}`), wh
 
 ### 2.8 SQL Segment (SqlSegment)
 
-This is usually the hardest part to read because `From -> Where -> OrderBy -> Section` is nested layer by layer. Read the outer marker first, then inspect its `Source` and sibling properties.
-
-The outer shape of SqlSegment fragments such as `$where` / `$from` / `$orderby` / `$section` / `$table` / `$join` is unchanged.
+`QueryExpr` is a single query block. All clauses sit at the same level as the `$query` marker, whose value is the data source (table, subquery, CTE, or `null`).
 
 **TableExpr:**
 
@@ -234,32 +226,43 @@ The outer shape of SqlSegment fragments such as `$where` / `$from` / `$orderby` 
 ```json
 {
   "$table": "LiteOrm.Tests.Models.TestUser",
-  "TableArgs": ["2024", "01"],
-  "Alias": "u"
+  "tableArgs": ["2024", "01"],
+  "alias": "u"
 }
 ```
 
-**Note:** `FromExpr` uses `$from` as its marker and directly contains `TableExpr` (`$table`) plus `Joins`.
+**Note:** `QueryExpr` uses `$query` as its marker; the value of `$query` is the data source (`TableExpr`, subquery, or CTE), and query clauses sit at the same level. Query fragments emit only non-default values: empty `Joins`, `GroupBys`, `OrderBys`, `Selects`, `SetBranches` are omitted, null or empty `Where`, `Having`, `Alias` are omitted, zero `Skip` and `Take` are omitted, and `SetOperator` is omitted when it is `UnionAll`; the `$query` marker is always kept and `Source` is written as `"$query": null` when null.
 
-**FromExpr:**
+**QueryExpr:**
 
 ```json
 {
-  "$from": {
+  "$query": {
     "$table": "LiteOrm.Tests.Models.TestUser",
-    "TableArgs": ["2024", "01"],
-    "Alias": "u"
+    "tableArgs": ["2024", "01"],
+    "alias": "u"
   },
-  "Joins": []
+  "where": {
+    "&": [
+      {"==": [{"#": "Status"}, {"@": "Pending"}]},
+      {">=": [{"#": "TotalAmount"}, {"@": 300}]}
+    ]
+  },
+  "orderBys": [{"field": {"#": "CreatedTime"}, "asc": false}],
+  "take": 10,
+  "selects": [{"alias": "Name", "value": {"#": "Name"}}]
 }
 ```
 
-### 2.9 WHERE Expression (WhereExpr)
+
+### 2.9 WHERE Condition
+
+`where` is a property of `QueryExpr`, at the same level as `$query` and `joins`; there is no separate `$where` segment:
 
 ```json
 {
-  "$where": {"$from": {"$table": "LiteOrm.Tests.Models.TestUser"}},
-  "Where": {
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "where": {
     "&": [
       {"==": [{"#": "Status"}, {"@": "Pending"}]},
       {">=": [{"#": "TotalAmount"}, {"@": 300}]}
@@ -268,32 +271,63 @@ The outer shape of SqlSegment fragments such as `$where` / `$from` / `$orderby` 
 }
 ```
 
-### 2.10 ORDER BY Expression (OrderByExpr)
+When no table is specified, write `$query` as `null` and it is filled from the entity type.
+
+### 2.10 ORDER BY Expression (QueryExpr)
 
 ```json
 {
-  "$orderby": {
-    "$where": {"$from": {"$table": "LiteOrm.Tests.Models.TestUser"}}
-  },
-  "OrderBys": [
-    {"Field": {"#": "TotalAmount"}, "Asc": false},
-    {"Field": {"#": "CreatedTime"}, "Asc": false}
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "orderBys": [
+    {"field": {"#": "TotalAmount"}, "asc": false},
+    {"field": {"#": "CreatedTime"}, "asc": false}
   ]
 }
 ```
 
-### 2.11 Section Expression (SectionExpr)
+### 2.11 Section Expression (QueryExpr)
 
 ```json
 {
-  "$section": {
-    "$orderby": {...},
-    "OrderBys": [
-      {"Field": {"#": "CreatedTime"}, "Asc": false}
-    ]
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "where": {"==": [{"#": "Status"}, {"@": "Pending"}]},
+  "orderBys": [
+    {"field": {"#": "CreatedTime"}, "asc": false}
+  ],
+  "take": 10
+}
+```
+
+### 2.12 CTE Expression (CommonTableExpr)
+
+The value of `$cte` is the CTE definition query block using the `$query` marker; `alias` sits at the same level as `$cte`. Later references with the same alias compress to `{"$cte":"Alias"}`:
+
+```json
+{
+  "$query": {
+    "$cte": {
+      "$query": null,
+      "where": {"==": [{"#": "Status"}, {"@": 1}]},
+      "selects": [
+        {"alias": "Id", "value": {"#": "Id"}},
+        {"alias": "Name", "value": {"#": "Name"}}
+      ]
+    },
+    "alias": "ActiveUsers"
   },
-  "Skip": 0,
-  "Take": 10
+  "selects": [{"alias": "Name", "value": {"#": "Name"}}]
+}
+```
+
+### 2.13 Update Expression (UpdateExpr)
+
+The value of `$update` is the target table `TableExpr` (using the `$table` marker); `sets` and `where` sit at the same level as `$update`:
+
+```json
+{
+  "$update": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "sets": [{"Name": {"@": "newName"}}],
+  "where": {"==": [{"#": "Id"}, {"@": 1}]}
 }
 ```
 
@@ -301,24 +335,19 @@ The outer shape of SqlSegment fragments such as `$where` / `$from` / `$orderby` 
 
 ```json
 {
-  "$section": {
-    "$orderby": {
-      "$where": {"$from": {"$table": "LiteOrm.Tests.Models.TestUser"}},
-      "Where": {
-        "&": [
-          {"==": [{"#": "Status"}, {"@": "Pending"}]},
-          {">=": [{"#": "TotalAmount"}, {"@": 300}]},
-          {"contains": [{"#": "DepartmentName"}, {"@": "Operations"}]}
-        ]
-      },
-      "OrderBys": [
-        {"Field": {"#": "TotalAmount"}, "Asc": false},
-        {"Field": {"#": "CreatedTime"}, "Asc": false}
-      ]
-    }
+  "$query": {"$table": "LiteOrm.Tests.Models.TestUser"},
+  "where": {
+    "&": [
+      {"==": [{"#": "Status"}, {"@": "Pending"}]},
+      {">=": [{"#": "TotalAmount"}, {"@": 300}]},
+      {"contains": [{"#": "DepartmentName"}, {"@": "Operations"}]}
+    ]
   },
-  "Skip": 0,
-  "Take": 5
+  "orderBys": [
+    {"field": {"#": "TotalAmount"}, "asc": false},
+    {"field": {"#": "CreatedTime"}, "asc": false}
+  ],
+  "take": 5
 }
 ```
 
@@ -354,32 +383,26 @@ Formats from earlier versions are supported for compatibility with historical da
 
 | ExprType | Minimal format (current) | Compatible format (historical version compatibility, read only) |
 |----------|--------------------------|---------------------------------------------------------|
-| `And` | `{"&":[...]}` | `{"$and":[...]}` , `{"$":"and","Items":[...]}` |
-| `Or` | `{"\|":[...]}` | `{"$or":[...]}` , `{"$":"or","Items":[...]}` |
-| `Not` | `{"!": <expr>}` | Same; `{"$":"not","Operand": <expr>}` |
-| `LogicBinary` | `{"<op>":[Left,Right]}` | `{"$":"<op>","Left":Left,"Right":Right}` , `{"$":"logic","Operator":"Equal","Left":Left,"Right":Right}` (`Operator` may also be a numeric enum value) |
-| `ValueBinary` | `{"<op>":[Left,Right]}` (`+` `-` `*` `/` `%` `\|\|`) | `{"$":"<op>","Left":Left,"Right":Right}` , `{"$":"bin","Operator":"Add","Left":Left,"Right":Right}` |
-| `Function` | Regular `{"$fn":[FunctionName,args...]}`; aggregate `{"$agg":[FunctionName,args...]}` | `{"$":"func","<Name>":[args],"IsAggregate":true}` , `{"$":"func","FunctionName":Name,"Args":[args],"IsAggregate":bool}` |
-| `Property` | `{"#":"u.Name"}` | `{"$":"prop","PropertyName":"Name"}` |
-| `Value` | Constant scalar/array written bare; variable `{"@":value}`; dictionary constant `{"$const":{...}}`; CLR type markers such as `{"$datetime":...}` | `{"$":"value","Value":value,"IsConst":true}` (or `false`), `{"$":"const","Value":value}` |
+| `And` | `{"&":[...]}` | `{"$and":[...]}` , `{"$":"and","items":[...]}` |
+| `Or` | `{"\|":[...]}` | `{"$or":[...]}` , `{"$":"or","items":[...]}` |
+| `Not` | `{"!": <expr>}` | Same; `{"$":"not","operand": <expr>}` |
+| `LogicBinary` | `{"<op>":[Left,Right]}` | `{"$":"<op>","left":Left,"right":Right}` , `{"$":"logic","operator":"Equal","left":Left,"right":Right}` (`Operator` may also be a numeric enum value) |
+| `ValueBinary` | `{"<op>":[Left,Right]}` (`+` `-` `*` `/` `%` `\|\|`) | `{"$":"<op>","left":Left,"right":Right}` , `{"$":"bin","operator":"Add","left":Left,"right":Right}` |
+| `Function` | Regular `{"$fn":[FunctionName,args...]}`; aggregate `{"$agg":[FunctionName,args...]}` | `{"$":"func","<Name>":[args],"isAggregate":true}` , `{"$":"func","functionName":Name,"args":[args],"isAggregate":bool}` |
+| `Property` | `{"#":"u.Name"}` | `{"$":"prop","propertyName":"Name"}` |
+| `Value` | Constant scalar/array written bare; variable `{"@":value}`; dictionary constant `{"$const":{...}}`; CLR type markers such as `{"$datetime":...}` | `{"$":"value","value":value,"isConst":true}` (or `false`), `{"$":"const","value":value}` |
 | `Unary` | `{"$":"unary",...}` | Same (format unchanged) |
-| `GenericSql` | `{"$":"sql","Key":...,"Arg":...}` | Same (format unchanged) |
-| `ValueSet` | `{"$":"set","List":[...]}` | `{"$":"set","JoinType":"List","Items":[...]}` |
+| `GenericSql` | `{"$":"sql","key":...,"arg":...}` | Same (format unchanged) |
+| `ValueSet` | `{"$":"set","list":[...]}` | `{"$":"set","joinType":"List","items":[...]}` |
 | `Foreign` | `{"$":"foreign",...}` | Same (format unchanged) |
-| `From` | `{"$from": <Source>, "Joins":[...]}` | `{"$":"from","Source": <Source>, "Joins":[...]}` |
-| `Table` | `{"$table":"Type.Name","Alias":...,"TableArgs":[...]}` | `{"$":"table","Type":"Type.Name","Alias":...}` |
-| `TableJoin` | `{"$join": <Table>, "On":..., "JoinType":...}` | `{"$":"join","Source":...,"On":...,"JoinType":...}` |
-| `Where` | `{"$where": <Source>, "Where":...}` | `{"$":"where","Source":...,"Where":...}` |
-| `OrderBy` | `{"$orderby": <Source>, "OrderBys":[{"Field":...,"Asc":bool}]}` | `{"$":"orderby","Source":...,"OrderBys":[...]}` |
-| `OrderByItem` | Inline `{"Field":...,"Asc":bool}` | `{"$":"orderbyitem","Field":...,"Asc":bool}` |
-| `GroupBy` | `{"$group": <Source>, "GroupBys":[...]}` | `{"$":"group","Source":...,"GroupBys":[...]}` |
-| `Having` | `{"$having": <Source>, "Having":...}` | `{"$":"having","Source":...,"Having":...}` |
-| `Section` | `{"$section": <Source>, "Skip":0, "Take":10}` | `{"$":"section","Source":...,"Skip":0,"Take":10}` |
-| `Select` | `{"$select": <Source>, "Selects":[...]}` | `{"$":"select","Source":...,"Selects":[...]}` |
-| `SelectItem` | Inline `{"Alias":...,"Value":...}` | `{"$":"selectitem","Alias":...,"Value":...}` |
-| `Delete` | `{"$delete": <Table>, "Where":...}` | `{"$":"delete",...}` |
-| `Update` | `{"$update": <Table>, "Sets":[...], "Where":...}` | `{"$":"update",...}` |
-| `CommonTable` | `{"$cte": <Source>, "Alias":...}`; alias reference `{"$cte":"Alias"}` | `{"$":"cte","Alias":...,"Source":...}` |
+| `Table` | `{"$table":"Type.Name","alias":...,"tableArgs":[...]}` | `{"$":"table","type":"Type.Name","alias":...}` |
+| `TableJoin` | `{"$join": <Table>, "on":..., "joinType":...}` | `{"$":"join","source":...,"on":...,"joinType":...}` |
+| `OrderByItem` | Inline `{"field":...,"asc":bool}` | `{"$":"orderbyitem","field":...,"asc":bool}` |
+| `Query` | `{"$query": <Source>, "joins":[...], "where":..., "groupBys":[...], "having":..., "orderBys":[...], "skip":0, "take":10, "selects":[...], "setBranches":[...], "setOperator":"UnionAll", "alias":...}` | Current format only |
+| `SelectItem` | Inline `{"alias":...,"value":...}` | `{"$":"selectitem","alias":...,"value":...}` |
+| `Delete` | `{"$delete": <Table>, "where":...}` | `{"$":"delete",...}` |
+| `Update` | `{"$update": {"$table":"..."}, "sets":[{"Name":<Value>}], "where":...}` | Current format only |
+| `CommonTable` | `{"$cte": {"$query": ...}, "alias":"..."}`; alias reference `{"$cte":"Alias"}` | Current format only |
 | `Lambda` | Parsed to its inner expression; not emitted directly | `-` |
 
 > Compatible reading also accepts `$<op>`, `$prop`, `$not`, `$func`, `$value`, `$const` and similar forms where a `$` marker directly precedes the object body (same semantics as the corresponding compatible format above); these forms are kept for historical version compatibility and are compatibility read only.
