@@ -40,6 +40,9 @@ msbuild.wrn
 /LiteOrm.Benchmark/BenchmarkDotNet.Artifacts
 /.trae/documents
 /count_code.ps1
+/LiteOrmMcpDemo.db
+/LiteOrmMcpDemo/LiteOrmMcpDemo.db
+/LiteOrm.Demo.db
 /LiteOrm.Demo/demo.db
 /LiteOrm.Demo/LiteOrm.Demo.db
 /docs/series

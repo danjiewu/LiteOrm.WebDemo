@@ -1,4 +1,4 @@
 <Solution>
   <Project Path="LiteOrm.WebDemo/LiteOrm.WebDemo.csproj" />
-  <Project Path="LiteOrm.Demo/LiteOrm.Demo.csproj" />
+  <Project Path="LiteOrmMcpDemo/LiteOrmMcpDemo.csproj" />
 </Solution>
