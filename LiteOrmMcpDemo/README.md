@@ -10,9 +10,56 @@
 - 使用固定 `X-Api-Key` 鉴权
 - 通过 Streamable HTTP 暴露 MCP 工具，可供任意 AI Agent / MCP 客户端调用
 
+## 先看效果：MCP 服务的使用
+
+假设 MCP 服务已运行在 `http://localhost:5240/`，在支持 Streamable HTTP 的 MCP 客户端中添加如下配置：
+
+```json
+{
+  "mcpServers": {
+    "liteorm": {
+      "type": "streamable-http",
+      "url": "http://localhost:5240/mcp",
+      "headers": {
+        "X-Api-Key": "liteorm-demo-key"
+      }
+    }
+  }
+}
+```
+
+连接成功后，直接在对话中用自然语言提问即可，Agent 会自动通过 MCP 工具查询数据。例如：
+
+**示例 1：查询最近 2 天的销售订单**
+
+> 用户：使用服务 http://localhost:5240/mcp，列出最近 2 天的销售订单
+
+Agent 调用 `liteorm_query` 查询 `Order` 视图并按 `CreateTime` 筛选，返回：
+
+| 订单号 | 销售员 | 部门 | 金额 | 创建时间 |
+|-|-|-|-:|-|
+| ORD-001 | 张三 | 研发部 | 120 | 2026-12-22 23:34:14 |
+| ORD-002 | 李四 | 销售部 | 140 | 2026-12-21 23:34:14 |
+
+合计金额 260。
+
+**示例 2：统计最近一个月各部门的销售额**
+
+> 用户：最近一个月各部门的销售额
+
+Agent 汇总 `OrderView` 的 `Amount` 字段，返回：
+
+| 部门 | 销售额 | 订单数 | 单均金额 |
+|-|-|-:|-:|
+| 销售部 | 6300 | 15 | 420 |
+| 研发部 | 6000 | 15 | 400 |
+| 合计 | 12300 | 30 | 410 |
+
+要实现这个例子的步骤非常简单，只需要 2 步：定义实体和元数据，引入 LiteOrm MCP 服务。
+
 ---
 
-## 第 1 步：定义实体
+## 第 1 步：定义实体和元数据
 
 在项目根目录新建 `Entities.cs`，把实体和视图都放在这一个文件里：
 
@@ -107,7 +154,7 @@ public class OrderView : Order
 
 ---
 
-## 第 2 步：编写 Program.cs
+## 第 2 步：引入 LiteOrm MCP 服务
 
 打开模板自带的 `Program.cs`，替换为下面的完整代码：
 
@@ -120,10 +167,17 @@ using LiteOrmMcpDemo;
 using LiteOrm.DependencyInjection;
 using LiteOrm.Remote.Server;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 
 const string ApiKey = "liteorm-demo-key";
 
 var builder = WebApplication.CreateBuilder(args);
+
+// 控制台日志
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.SetMinimumLevel(LogLevel.Information);
+builder.Logging.AddFilter("LiteOrm", LogLevel.Debug);
 
 // 注册 LiteOrm
 builder.Host.RegisterLiteOrm();

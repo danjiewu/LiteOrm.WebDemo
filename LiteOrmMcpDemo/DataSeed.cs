@@ -1,9 +1,10 @@
 using LiteOrm;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace LiteOrmMcpDemo;
 
-public sealed class DataSeed(IServiceScopeFactory scopeFactory) : IHostedService
+public sealed class DataSeed(IServiceScopeFactory scopeFactory, ILogger<DataSeed> logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -18,8 +19,11 @@ public sealed class DataSeed(IServiceScopeFactory scopeFactory) : IHostedService
             || (await salespersonViewDao.Search().GetResultAsync(cancellationToken)).Count > 0
             || (await orderViewDao.Search().GetResultAsync(cancellationToken)).Count > 0)
         {
+            logger.LogInformation("数据库已有数据，跳过示例数据初始化。");
             return;
         }
+
+        logger.LogInformation("开始写入示例数据...");
 
         var departmentDao = sp.GetRequiredService<ObjectDAO<Department>>();
         var salespersonDao = sp.GetRequiredService<ObjectDAO<Salesperson>>();
@@ -56,6 +60,8 @@ public sealed class DataSeed(IServiceScopeFactory scopeFactory) : IHostedService
             })
             .ToArray();
         await orderDao.BatchInsertAsync(orders, cancellationToken);
+
+        logger.LogInformation("示例数据初始化完成：3 个部门、4 个销售人员、100 条订单。");
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
