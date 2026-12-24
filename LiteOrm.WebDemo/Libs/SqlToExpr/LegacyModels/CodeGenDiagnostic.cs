@@ -1,11 +1,15 @@
 using System;
+using System.ComponentModel;
 
 namespace LiteOrm.SqlToExpr;
 
 public enum CodeGenDiagnosticSeverity
 {
+    [Description("信息")]
     Info,
+    [Description("警告")]
     Warning,
+    [Description("错误")]
     Error
 }
 

@@ -1,13 +1,19 @@
+using System.ComponentModel;
 using LiteOrm.Common;
 
 namespace LiteOrm.SqlToExpr;
 
 public enum SqlDialect
 {
+    [Description("SQLite")]
     SQLite,
+    [Description("SQL Server")]
     SqlServer,
+    [Description("MySQL")]
     MySql,
+    [Description("PostgreSQL")]
     PostgreSql,
+    [Description("Oracle")]
     Oracle
 }
 
